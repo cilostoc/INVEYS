@@ -255,6 +255,58 @@ def validate_router_base(url: str, allow_private: bool = False) -> str:
     return clean
 
 
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; "
+    "media-src 'self' data: blob:; connect-src 'self' https://api.frankfurter.dev; "
+    "worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; "
+    "form-action 'self'; frame-ancestors 'self'"
+)
+
+PROXY_HITS = {}
+PROXY_LIMIT_PER_MIN = 60
+
+
+def proxy_rate_ok(key: str) -> bool:
+    """Per-caller sliding-window limit for the public market/FX proxy routes."""
+    now = time.time()
+    with LOCK:
+        if len(PROXY_HITS) > 5000:
+            PROXY_HITS.clear()
+        hits = [t for t in PROXY_HITS.get(key, []) if now - t < 60]
+        if len(hits) >= PROXY_LIMIT_PER_MIN:
+            PROXY_HITS[key] = hits
+            return False
+        hits.append(now)
+        PROXY_HITS[key] = hits
+    return True
+
+
+TELEGRAM_TOKEN_RE = re.compile(r'^[0-9]{1,20}:[A-Za-z0-9_-]{20,100}$')
+
+
+def telegram_api_url(token: str, method: str) -> str:
+    tok = (token or '').strip()
+    if not TELEGRAM_TOKEN_RE.fullmatch(tok) or not re.fullmatch(r'[A-Za-z]{1,40}', method or ''):
+        raise ValueError('Format Telegram Bot Token tidak valid')
+    return f"https://api.telegram.org/bot{tok}/{method}"
+
+
+def is_allowed_audio(raw: bytes) -> bool:
+    """Accept only common audio containers before handing bytes to ffmpeg."""
+    if not raw or len(raw) < 12:
+        return False
+    h = raw[:12]
+    return (
+        h.startswith(b'\x1a\x45\xdf\xa3')                      # WebM / Matroska
+        or (h[:4] == b'RIFF' and h[8:12] == b'WAVE')            # WAV
+        or h.startswith(b'ID3') or (h[0] == 0xFF and (h[1] & 0xE0) == 0xE0)  # MP3
+        or h.startswith(b'OggS') or h.startswith(b'fLaC')       # OGG / FLAC
+        or h[4:8] == b'ftyp'                                     # MP4 / M4A
+    )
+
+
 def provider(url, payload=None, key=None):
     headers = {'Content-Type': 'application/json', 'User-Agent': f'INVEYS/{VERSION}'}
     if key: headers['Authorization'] = 'Bearer ' + key
@@ -340,9 +392,10 @@ def transcribe(data):
     if not key: raise ValueError('Set MODEL_API_KEY for voice transcription')
     if not shutil.which('ffmpeg'): raise ValueError('Install ffmpeg for voice input')
     raw = decode(data)
+    if not is_allowed_audio(raw): raise ValueError('Format audio tidak didukung (WebM, WAV, MP3, OGG, FLAC, M4A)')
     with tempfile.TemporaryDirectory() as d:
         src = Path(d) / 'audio'; src.write_bytes(raw); dest = Path(d) / 'audio.wav'
-        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(src), '-t', '120', '-ac', '1', '-ar', '24000', '-c:a', 'pcm_s16le', '-map_metadata', '-1', str(dest)], check=True, timeout=30, capture_output=True)
+        subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-i', str(src), '-t', '120', '-ac', '1', '-ar', '24000', '-c:a', 'pcm_s16le', '-map_metadata', '-1', str(dest)], check=True, timeout=30, capture_output=True)
         boundary = 'inveys' + secrets.token_hex(12)
         request = json.dumps({'mode': 'PUSH_TO_TALK', 'model': 'muse-voice-transcribe-1.0', 'audioEncoding': 'WAV'}).encode()
         body = (f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\nContent-Type: application/json\r\n\r\n'.encode() + request + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode() + dest.read_bytes() + f'\r\n--{boundary}--\r\n'.encode())
@@ -790,7 +843,7 @@ def test_api_key_connection(provider_name: str, payload: dict) -> dict:
             token = payload.get('botToken') or os.environ.get('TELEGRAM_BOT_TOKEN', '')
             if not token:
                 return {'ok': False, 'error': 'Telegram Bot Token belum diisi'}
-            url = f"https://api.telegram.org/bot{urllib.parse.quote(token, safe='')}/getMe"
+            url = telegram_api_url(token, 'getMe')
             req = urllib.request.Request(url, headers={'User-Agent': f'INVEYS/{VERSION}'})
             with no_redirect_opener.open(req, timeout=10) as r:
                 res = json.loads(r.read(MAX))
@@ -802,7 +855,7 @@ def test_api_key_connection(provider_name: str, payload: dict) -> dict:
                 chat_id = payload.get('chatId') or os.environ.get('TELEGRAM_CHAT_ID', '')
                 if chat_id:
                     try:
-                        c_url = f"https://api.telegram.org/bot{urllib.parse.quote(token, safe='')}/getChat"
+                        c_url = telegram_api_url(token, 'getChat')
                         c_data = json.dumps({'chat_id': chat_id}).encode('utf-8')
                         c_req = urllib.request.Request(c_url, data=c_data, headers={'Content-Type': 'application/json'})
                         with no_redirect_opener.open(c_req, timeout=10) as cr:
@@ -838,7 +891,7 @@ def send_telegram_message(text: str, chat_id: str = None, token: str = None, par
     cid = (chat_id or os.environ.get('TELEGRAM_CHAT_ID', '')).strip()
     if not tok or not cid:
         raise ValueError('Telegram Bot Token dan Chat ID belum dikonfigurasi')
-    url = f"https://api.telegram.org/bot{tok}/sendMessage"
+    url = telegram_api_url(tok, 'sendMessage')
     payload = {
         'chat_id': cid,
         'text': text,
@@ -1015,7 +1068,7 @@ https://inveys.io
 def telegram(method, payload):
     token = os.environ.get('TELEGRAM_BOT_TOKEN'); chat = os.environ.get('TELEGRAM_CHAT_ID')
     if not token or not chat: raise ValueError('Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID')
-    r = provider('https://api.telegram.org/bot' + token + '/' + method, payload)
+    r = provider(telegram_api_url(token, method), payload)
     if not r.get('ok'): raise ValueError('Telegram rejected the request')
     return r['result']
 
@@ -1193,6 +1246,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('X-Frame-Options', 'SAMEORIGIN')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
         self.send_header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()')
+        self.send_header('Content-Security-Policy', CONTENT_SECURITY_POLICY)
         super().end_headers()
 
     def send_json(self, value, status=200, headers=None):
@@ -1209,7 +1263,7 @@ class Handler(SimpleHTTPRequestHandler):
     def allowed(self):
         host = self.headers.get('Host') or self.headers.get('X-Forwarded-Host') or ''
         host_clean = host.split(':')[0].lower()
-        allowed_set = {'127.0.0.1', 'localhost', '0.0.0.0', '187.77.134.249', 'inveys.io', 'www.inveys.io'}
+        allowed_set = {'127.0.0.1', 'localhost', '0.0.0.0', 'inveys.io', 'www.inveys.io'}
         if DOMAIN:
             d = DOMAIN.split(':')[0].lower()
             allowed_set.add(d)
@@ -1219,7 +1273,7 @@ class Handler(SimpleHTTPRequestHandler):
                 allowed_set.add(f"www.{d}")
         for ah in ALLOWED_HOSTS:
             allowed_set.add(ah.split(':')[0].lower())
-        return host_clean in allowed_set or host in ('127.0.0.1:3000', 'localhost:3000', '187.77.134.249:3000')
+        return host_clean in allowed_set or host in ('127.0.0.1:3000', 'localhost:3000')
 
     def allowed_origin(self):
         origin = self.headers.get('Origin')
@@ -1248,7 +1302,7 @@ class Handler(SimpleHTTPRequestHandler):
         # Non-loopback origins must be HTTPS with an exact allowed host
         if parsed.scheme != 'https':
             return False
-        allowed_set = {'187.77.134.249', 'inveys.io', 'www.inveys.io'}
+        allowed_set = {'inveys.io', 'www.inveys.io'}
         if DOMAIN:
             d = DOMAIN.split(':')[0].lower()
             allowed_set.add(d)
@@ -1395,8 +1449,11 @@ class Handler(SimpleHTTPRequestHandler):
             if not self.allowed_origin(): return self.send_json({'error': 'Invalid origin'}, 403)
             user, session_csrf = self.get_authenticated_session()
             setup_required = not self.has_auth_configured()
+            if not user:
+                # Unauthenticated callers only learn what the login screen needs.
+                return self.send_json({'csrf': '', 'version': VERSION, 'setupRequired': setup_required, 'authenticated': False, 'user': None})
             return self.send_json({
-                'csrf': session_csrf if user else '',
+                'csrf': session_csrf,
                 'muse': bool(os.environ.get('MODEL_API_KEY')),
                 'telegram': bool(os.environ.get('TELEGRAM_BOT_TOKEN') and os.environ.get('TELEGRAM_CHAT_ID')),
                 'ocr': bool(shutil.which('tesseract')),
@@ -1464,6 +1521,13 @@ class Handler(SimpleHTTPRequestHandler):
                         order_data['expiresAt'] = lic[1]
             return self.send_json({'ok': True, 'order': order_data})
 
+        if self.path == '/api/fx' or self.path.startswith('/api/market-history'):
+            proxy_user = self.get_authenticated_user()
+            if not proxy_user:
+                return self.send_json({'error': 'Unauthorized'}, 401)
+            if not proxy_rate_ok(f"user:{proxy_user.get('id')}") or not proxy_rate_ok(f"ip:{self.get_client_ip()}"):
+                return self.send_json({'error': 'Terlalu banyak permintaan. Coba lagi sebentar lagi.'}, 429)
+
         if self.path == '/api/fx':
             try: return self.send_json(provider('https://api.frankfurter.dev/v2/rates?base=IDR&quotes=USD,EUR,GBP,SGD,AUD,JPY'))
             except Exception: return self.send_json({'error': 'FX provider unavailable; last saved rates remain in use.'}, 502)
@@ -1482,10 +1546,13 @@ class Handler(SimpleHTTPRequestHandler):
                 clean_sym = symbol.upper()
                 if len(clean_sym) == 4 and clean_sym.isalpha() and '.' not in clean_sym and clean_sym in ('BBCA', 'BBRI', 'BMRI', 'BBNI', 'TLKM', 'ASII', 'GOTO', 'UNVR', 'ICBP', 'INDF'):
                     clean_sym += '.JK'
-                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(clean_sym)}?interval=1d&range={urllib.parse.quote(range_val)}"
+                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(clean_sym, safe='')}?interval=1d&range={urllib.parse.quote(range_val, safe='')}"
                 req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (compatible; InveysApp/1.0)'})
                 with urllib.request.urlopen(req, timeout=10) as r:
-                    d = json.loads(r.read().decode('utf-8'))
+                    raw_hist = r.read(MAX + 1)
+                if len(raw_hist) > MAX:
+                    return self.send_json({'error': 'Market data response too large'}, 502)
+                d = json.loads(raw_hist.decode('utf-8'))
                 results = d.get('chart', {}).get('result')
                 if not results or not isinstance(results, list):
                     return self.send_json({'error': 'Symbol not found or data unavailable'}, 404)
@@ -1505,7 +1572,11 @@ class Handler(SimpleHTTPRequestHandler):
             rel_file = SRC_DIR / 'releases.json'
             if not rel_file.exists(): rel_file = PROJECT_ROOT / 'releases.json'
             return self.send_json(json.loads(rel_file.read_text()))
-        if self.path == '/api/vps/segments': return self.send_json(get_vps_segments())
+        if self.path == '/api/vps/segments':
+            seg_user = self.get_authenticated_user()
+            if not seg_user: return self.send_json({'error': 'Unauthorized'}, 401)
+            if not self.is_admin_user(seg_user): return self.send_json({'error': 'Akses ditolak: Hak akses Administrator diperlukan'}, 403)
+            return self.send_json(get_vps_segments())
         if self.path == '/api/crypto/exchanges': return self.send_json(inveys_crypto.get_supported_exchanges())
 
         if self.path.startswith('/api/keys'):
@@ -1651,8 +1722,8 @@ class Handler(SimpleHTTPRequestHandler):
                         'botConfigured': bool(os.environ.get('TELEGRAM_BOT_TOKEN'))
                     },
                     'server': {
-                        'domain': 'inveys.io',
-                        'ip': '187.77.134.249',
+                        'domain': DOMAIN or (self.headers.get('Host') or '').split(':')[0],
+                        'ip': '',
                         'port': 3000,
                         'version': VERSION,
                         'time': datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -2384,7 +2455,7 @@ class Handler(SimpleHTTPRequestHandler):
                 test_msg = (
                     f"🤖 <b>INVEYS Hostinger Node: Uji Coba Notifikasi Berhasil!</b>\n\n"
                     f"✅ <b>Status:</b> Bot Telegram & Webhook Notifikasi Terhubung\n"
-                    f"🌐 <b>Host Node:</b> Hostinger KVM VPS ({self.headers.get('Host', '187.77.134.249')})\n"
+                    f"🌐 <b>Host Node:</b> VPS ({html.escape(self.headers.get('Host', '') or '-')})\n"
                     f"👤 <b>Penguji:</b> {html.escape(user.get('email') or user.get('name') or user.get('id'))}\n"
                     f"⏰ <b>Waktu Uji Coba:</b> {now_str}\n\n"
                     f"<i>Sistem notifikasi otomatis aktif untuk pendaftaran user baru, pembayaran paket, backup database, dan peringatan keamanan.</i>"
@@ -2786,7 +2857,7 @@ def setup_ssl(server):
                 cmd = [
                     'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
                     '-keyout', str(key_file), '-out', str(cert_file), '-days', '365',
-                    '-subj', '/CN=187.77.134.249/O=INVEYS/C=ID'
+                    '-subj', f"/CN={(DOMAIN or 'localhost').split(':')[0]}/O=INVEYS/C=ID"
                 ]
                 subprocess.run(cmd, check=True, capture_output=True)
                 os.chmod(key_file, 0o600)

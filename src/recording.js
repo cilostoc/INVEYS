@@ -667,6 +667,22 @@ function duplicates(state,row){
 
 function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  const rows = Array.isArray(draftRows) ? draftRows : [];
+ const reportingCurrency = state?.currency || 'IDR';
+ const fallbackRates = { IDR: 1, USD: 16000, EUR: 17400, GBP: 20400, SGD: 12000, AUD: 10500, JPY: 105 };
+ const toReporting = (amt, fromCur) => {
+  const value = Number.isSafeInteger(amt) ? amt : Math.round(amt || 0);
+  if (!value || !fromCur || fromCur === reportingCurrency) return value;
+  const eng = root.InveysEngine || (typeof require === 'function' ? (() => { try { return require('./engine'); } catch { return null; } })() : null);
+  if (eng?.convert && state?.fx?.rates?.[fromCur] && state?.fx?.rates?.[reportingCurrency]) {
+   return eng.convert(state, value, fromCur, reportingCurrency);
+  }
+  const rf = state?.fx?.rates?.[fromCur] || fallbackRates[fromCur];
+  const rt = state?.fx?.rates?.[reportingCurrency] || fallbackRates[reportingCurrency];
+  if (Number.isFinite(rf) && rf > 0 && Number.isFinite(rt) && rt > 0) {
+   return Math.round((value * rf) / rt);
+  }
+  return value;
+ };
  let newCount = 0;
  let exactMatchCount = 0;
  let potentialDuplicateCount = 0;
@@ -709,12 +725,16 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
    newCount++;
   }
 
+  const acc = (state?.accounts || []).find(a => a.id === (d.accountId || targetAccountId));
+  const draftCurrency = d.currency || acc?.currency || reportingCurrency;
+  const reportingAmt = toReporting(d.amount || 0, draftCurrency);
+
   if (status === 'new') {
-   if (d.kind === 'income') newIncomeSum += (d.amount || 0);
-   else if (d.kind === 'expense') newExpenseSum += (d.amount || 0);
+   if (d.kind === 'income') newIncomeSum += reportingAmt;
+   else if (d.kind === 'expense') newExpenseSum += reportingAmt;
   } else {
-   if (d.kind === 'income') dupIncomeSum += (d.amount || 0);
-   else if (d.kind === 'expense') dupExpenseSum += (d.amount || 0);
+   if (d.kind === 'income') dupIncomeSum += reportingAmt;
+   else if (d.kind === 'expense') dupExpenseSum += reportingAmt;
   }
 
   return {
@@ -732,6 +752,7 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  });
 
  return {
+  currency: reportingCurrency,
   total: rows.length,
   newCount,
   duplicateCount: exactMatchCount + potentialDuplicateCount + transferPairCount,
@@ -821,8 +842,9 @@ function quickRecord(text,account,today,accounts=[]){
    const aName=a.name.toLowerCase();
    const aTokens=aName.split(/[\s-_/]+/).filter(x=>x.length>=2);
    for(const token of aTokens){
-    const fromRe=new RegExp(`\\bdari\\s+${token}\\b|\\bfrom\\s+${token}\\b`,'i');
-    const toRe=new RegExp(`\\bke\\s+${token}\\b|\\bto\\s+${token}\\b`,'i');
+    const safeTok=token.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const fromRe=new RegExp(`\\bdari\\s+${safeTok}\\b|\\bfrom\\s+${safeTok}\\b`,'i');
+    const toRe=new RegExp(`\\bke\\s+${safeTok}\\b|\\bto\\s+${safeTok}\\b`,'i');
     if(fromRe.test(sLower))srcAcc=a;
     if(toRe.test(sLower))dstAcc=a;
    }

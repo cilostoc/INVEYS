@@ -15,7 +15,7 @@ services:
       - PORT=3000
       - INVEYS_DATA_DIR=/data
       - DOMAIN=${DOMAIN:-inveys.io}
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-inveys.io,www.inveys.io,187.77.134.249,127.0.0.1,localhost}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-inveys.io,www.inveys.io,127.0.0.1,localhost}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
@@ -24,7 +24,7 @@ services:
       - MUSE_MODEL=${MUSE_MODEL:-}
       - NINEROUTER_API_KEY=${NINEROUTER_API_KEY:-}
       - NINEROUTER_MODEL=${NINEROUTER_MODEL:-ag/gemini-3.8-flash}
-      - NINEROUTER_BASE_URL=${NINEROUTER_BASE_URL:-https://9router-uef5.srv2048942.hstgr.cloud/v1}
+      - NINEROUTER_BASE_URL=${NINEROUTER_BASE_URL:-}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
       - SMTP_HOST=${SMTP_HOST:-}

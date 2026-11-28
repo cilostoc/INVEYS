@@ -8258,26 +8258,42 @@ function detectRecurringAnomalies(state) {
     });
   }
 
+  const FALLBACK_FX = { IDR: 1, USD: 16000, EUR: 17400, GBP: 20400, SGD: 12000, AUD: 10500, JPY: 105 };
+  const convertSafe = (val, from, to) => {
+    if (!Number.isSafeInteger(val) || !from || !to || from === to) return val;
+    if (state?.fx?.rates?.[from] && state?.fx?.rates?.[to]) return E.convert(state, val, from, to);
+    const rf = state?.fx?.rates?.[from] || FALLBACK_FX[from];
+    const rt = state?.fx?.rates?.[to] || FALLBACK_FX[to];
+    if (Number.isFinite(rf) && rf > 0 && Number.isFinite(rt) && rt > 0) return Math.round((val * rf) / rt);
+    return val;
+  };
+  const idrFloor = (idrCents, cur) => cur === 'IDR' ? idrCents : Math.max(1, convertSafe(idrCents, 'IDR', cur));
+
   for (const item of monitored) {
     const vClean = cleanVendor(item.name);
+    const rawName = (item.name || '').trim().toLowerCase();
     const matches = txs.filter(t => {
       const tClean = cleanVendor(t.name);
       return (
-        (vClean && tClean && (tClean.includes(vClean) || vClean.includes(tClean))) ||
-        (item.name && t.name.toLowerCase().includes(item.name.toLowerCase()))
+        (vClean.length >= 3 && tClean.length >= 3 && (tClean.includes(vClean) || vClean.includes(tClean))) ||
+        (rawName.length >= 3 && (t.name || '').toLowerCase().includes(rawName))
       );
     });
 
     if (matches.length > 0) {
       const sorted = [...matches].sort((a, b) => b.date.localeCompare(a.date));
       const latest = sorted[0];
+      const itemCurrency = item.currency || state.currency || 'IDR';
+      const latestCurrency = latest.currency || state.currency || 'IDR';
       const baseAmount = item.amount;
+      const latestInItemCur = convertSafe(latest.amount, latestCurrency, itemCurrency);
+      const minHikeDiff = Math.max(idrFloor(100, itemCurrency), Math.round(baseAmount * 0.02));
 
-      // Price hike detection: latest transaction strictly higher than registered planned amount
-      if (baseAmount > 0 && latest.amount > baseAmount && (latest.amount - baseAmount) >= Math.max(100, Math.round(baseAmount * 0.02))) {
-        const hikeKey = `hike_${item.id}_${latest.date}_${latest.amount}`;
+      // Price hike detection: latest transaction strictly higher than registered planned amount (in item's currency)
+      if (baseAmount > 0 && latestInItemCur > baseAmount && (latestInItemCur - baseAmount) >= minHikeDiff) {
+        const hikeKey = `hike_${item.id}_${latest.date}_${latestInItemCur}`;
         if (!dismissed[hikeKey]) {
-          const diff = latest.amount - baseAmount;
+          const diff = latestInItemCur - baseAmount;
           const percent = Math.round((diff / baseAmount) * 1000) / 10;
           hikes.push({
             key: hikeKey,
@@ -8287,10 +8303,10 @@ function detectRecurringAnomalies(state) {
             name: item.name,
             emoji: item.emoji,
             registeredAmount: baseAmount,
-            newAmount: latest.amount,
+            newAmount: latestInItemCur,
             diff,
             percent,
-            currency: latest.currency || item.currency,
+            currency: itemCurrency,
             date: latest.date,
             txId: latest.id
           });
@@ -8299,44 +8315,48 @@ function detectRecurringAnomalies(state) {
     }
   }
 
-  // 2. Detect Unregistered Recurring Subscriptions in Ledger
+  // 2. Detect Unregistered Recurring Subscriptions in Ledger (grouped per vendor + currency)
   const merchantGroups = new Map();
   for (const t of txs) {
     const v = cleanVendor(t.name);
     if (!v || v.length < 3) continue;
-    if (!merchantGroups.has(v)) merchantGroups.set(v, []);
-    merchantGroups.get(v).push(t);
+    const cur = t.currency || state.currency || 'IDR';
+    const groupKey = `${v}\0${cur}`;
+    if (!merchantGroups.has(groupKey)) merchantGroups.set(groupKey, { vendor: v, currency: cur, txs: [] });
+    merchantGroups.get(groupKey).txs.push(t);
   }
 
-  for (const [vendor, group] of merchantGroups.entries()) {
+  for (const { vendor, currency: cur, txs: group } of merchantGroups.values()) {
     if (group.length < 2) continue;
 
     // Skip if already monitored in subscriptions or flows
     const isMonitored = monitored.some(m => {
       const mv = cleanVendor(m.name);
-      return mv && (mv.includes(vendor) || vendor.includes(mv));
+      return mv.length >= 3 && (mv.includes(vendor) || vendor.includes(mv));
     });
     if (isMonitored) continue;
 
     const months = new Set(group.map(t => t.date.slice(0, 7)));
     if (months.size < 2) continue;
 
-    // Check amount consistency (within 25% of median)
+    // Check amount consistency (within 25% of median, with currency-scaled floor)
     const amounts = group.map(t => t.amount).sort((a, b) => a - b);
     const medianAmt = amounts[Math.floor(amounts.length / 2)];
-    const isConsistent = group.every(t => Math.abs(t.amount - medianAmt) <= Math.max(200000, medianAmt * 0.25));
+    const consistencyFloor = idrFloor(200000, cur);
+    const minMedian = idrFloor(100000, cur);
+    const isConsistent = group.every(t => Math.abs(t.amount - medianAmt) <= Math.max(consistencyFloor, medianAmt * 0.25));
 
-    if (isConsistent && medianAmt >= 100000) {
+    if (isConsistent && medianAmt >= minMedian) {
       const latestTx = [...group].sort((a, b) => b.date.localeCompare(a.date))[0];
       const day = parseInt(latestTx.date.slice(8, 10), 10) || 1;
-      const unregKey = `unreg_${vendor}_${medianAmt}`;
+      const unregKey = `unreg_${vendor}_${cur}_${medianAmt}`;
       if (!dismissed[unregKey]) {
         unregistered.push({
           key: unregKey,
           name: latestTx.name,
           vendor,
           estimatedAmount: medianAmt,
-          currency: latestTx.currency || state.currency,
+          currency: cur,
           day,
           count: group.length,
           monthsCount: months.size,
@@ -8347,15 +8367,17 @@ function detectRecurringAnomalies(state) {
     }
   }
 
-  // 3. Detect Abnormal Spikes on Recurring/Utility Bills (>35% above 3-month average)
-  for (const [vendor, group] of merchantGroups.entries()) {
+  // 3. Detect Abnormal Spikes on Recurring/Utility Bills (>35% above 3-month average, currency-scaled floors)
+  for (const { vendor, currency: cur, txs: group } of merchantGroups.values()) {
     if (group.length >= 3) {
       const sorted = [...group].sort((a, b) => b.date.localeCompare(a.date));
       const latest = sorted[0];
       const past = sorted.slice(1, 4);
       const avgPast = past.reduce((sum, t) => sum + t.amount, 0) / past.length;
-      if (avgPast >= 200000 && latest.amount >= avgPast * 1.35 && (latest.amount - avgPast) >= 500000) {
-        const spikeKey = `spike_${vendor}_${latest.date}_${latest.amount}`;
+      const minAvg = idrFloor(200000, cur);
+      const minDiff = idrFloor(500000, cur);
+      if (avgPast >= minAvg && latest.amount >= avgPast * 1.35 && (latest.amount - avgPast) >= minDiff) {
+        const spikeKey = `spike_${vendor}_${cur}_${latest.date}_${latest.amount}`;
         const inHikes = hikes.some(h => h.txId === latest.id);
         if (!inHikes && !dismissed[spikeKey]) {
           const diff = latest.amount - avgPast;
@@ -8367,7 +8389,7 @@ function detectRecurringAnomalies(state) {
             avgPast: Math.round(avgPast),
             diff: Math.round(diff),
             percent,
-            currency: latest.currency || state.currency,
+            currency: cur,
             date: latest.date
           });
         }
@@ -8399,13 +8421,13 @@ const TER_A_BRACKETS = [
   [6750000, 0.01], [7500000, 0.0125], [8550000, 0.015], [9650000, 0.0175],
   [10050000, 0.02], [10350000, 0.0225], [10700000, 0.025], [11050000, 0.03],
   [11600000, 0.035], [12500000, 0.04], [13750000, 0.05], [15100000, 0.06],
-  [16950000, 0.07], [19750000, 0.08], [24100000, 0.09], [26450000, 0.10],
+  [16950000, 0.07], [19750000, 0.08], [24150000, 0.09], [26450000, 0.10],
   [28000000, 0.11], [30050000, 0.12], [32400000, 0.13], [35400000, 0.14],
   [39100000, 0.15], [43850000, 0.16], [47800000, 0.17], [51400000, 0.18],
   [56300000, 0.19], [62200000, 0.20], [68600000, 0.21], [77500000, 0.22],
-  [89000000, 0.23], [101900000, 0.24], [120200000, 0.25], [147700000, 0.26],
-  [188700000, 0.27], [250000000, 0.28], [334400000, 0.29], [470500000, 0.30],
-  [707000000, 0.31], [1077000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
+  [89000000, 0.23], [103000000, 0.24], [125000000, 0.25], [157000000, 0.26],
+  [206000000, 0.27], [337000000, 0.28], [454000000, 0.29], [550000000, 0.30],
+  [695000000, 0.31], [910000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
 ];
 
 const TER_B_BRACKETS = [
@@ -8417,8 +8439,8 @@ const TER_B_BRACKETS = [
   [41100000, 0.15], [45800000, 0.16], [49500000, 0.17], [53800000, 0.18],
   [58500000, 0.19], [64000000, 0.20], [71000000, 0.21], [80000000, 0.22],
   [93000000, 0.23], [109000000, 0.24], [129000000, 0.25], [163000000, 0.26],
-  [211000000, 0.27], [274000000, 0.28], [345000000, 0.29], [454000000, 0.30],
-  [681000000, 0.31], [1036000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
+  [211000000, 0.27], [374000000, 0.28], [459000000, 0.29], [555000000, 0.30],
+  [704000000, 0.31], [957000000, 0.32], [1405000000, 0.33], [Infinity, 0.34]
 ];
 
 const TER_C_BRACKETS = [
@@ -8430,8 +8452,8 @@ const TER_C_BRACKETS = [
   [38900000, 0.14], [43000000, 0.15], [47400000, 0.16], [51200000, 0.17],
   [55800000, 0.18], [60400000, 0.19], [66700000, 0.20], [74500000, 0.21],
   [83200000, 0.22], [95600000, 0.23], [110000000, 0.24], [134000000, 0.25],
-  [169000000, 0.26], [221000000, 0.27], [290000000, 0.28], [363000000, 0.29],
-  [500000000, 0.30], [752000000, 0.31], [1100000000, 0.32], [1400000000, 0.33],
+  [169000000, 0.26], [221000000, 0.27], [390000000, 0.28], [463000000, 0.29],
+  [561000000, 0.30], [709000000, 0.31], [965000000, 0.32], [1419000000, 0.33],
   [Infinity, 0.34]
 ];
 
@@ -8459,7 +8481,8 @@ function calculatePph21Ter(options = {}) {
   // Biaya jabatan: 5% dari penghasilan bruto setahun, maksimal Rp 6.000.000 (Rp 500.000/bulan)
   const annualBiayaJabatan = Math.min(6000000, Math.round(annualGross * 0.05));
   const netAnnualIncome = Math.max(0, annualGross - annualBiayaJabatan - annualPensionFee);
-  const pkp = Math.max(0, netAnnualIncome - ptkpAmount);
+  // UU PPh Pasal 17 ayat (4): PKP dibulatkan ke bawah dalam ribuan rupiah penuh
+  const pkp = Math.floor(Math.max(0, netAnnualIncome - ptkpAmount) / 1000) * 1000;
 
   let remainingPkp = pkp;
   let annualTaxPasal17 = 0;
@@ -8482,7 +8505,8 @@ function calculatePph21Ter(options = {}) {
   }
 
   const janToNovTotal = monthlyTaxWithholding * 11;
-  const decemberTax = Math.max(0, annualTaxPasal17 - janToNovTotal);
+  // Keep signed: negative values indicate Lebih Potong (December refund/overwithholding)
+  const decemberTax = annualTaxPasal17 - janToNovTotal;
   const difference = annualTaxPasal17 - (monthlyTaxWithholding * 12);
 
   return {
@@ -8511,7 +8535,9 @@ function calculatePph21Ter(options = {}) {
 function calculateUmkmFinalTax(options = {}) {
   const annualGross = Math.max(0, Math.round(options.annualGross || 0));
   const isCorporate = Boolean(options.isCorporate);
-  // PP 55/2022: Orang Pribadi dapat pembebasan omzet tidak kena pajak sampai Rp 500 Juta setahun
+  // PP 55/2022: Omzet UMKM maksimal Rp 4,8 Miliar/tahun; Orang Pribadi bebas pajak sampai Rp 500 Juta setahun
+  const maxEligibleGross = 4800000000;
+  const isEligible = annualGross <= maxEligibleGross;
   const threshold = isCorporate ? 0 : 500000000;
   const taxableRevenue = Math.max(0, annualGross - threshold);
   const taxRate = 0.005; // 0.5%
@@ -8522,6 +8548,8 @@ function calculateUmkmFinalTax(options = {}) {
   return {
     annualGross,
     isCorporate,
+    maxEligibleGross,
+    isEligible,
     threshold,
     exemptRevenue,
     taxableRevenue,
@@ -8542,31 +8570,37 @@ function calculateZakatMaal(state, options = {}) {
   let investments = 0;
   let shortTermLiabilities = 0;
 
-  if (state && Array.isArray(state.accounts)) {
-    for (const a of state.accounts) {
-      const balIdr = Math.max(0, Math.round(E.convert(state, a.balance, a.currency || state.currency, 'IDR') / 100));
-      if (a.type === 'Investment') {
-        investments += balIdr;
-      } else if (a.type === 'Property') {
-        // Excluded from Zakat Maal (personal property)
-      } else {
-        cashAndEquivalents += balIdr;
-      }
-    }
-  }
-
+  const holdingsIdrByAccount = new Map();
   if (state && Array.isArray(state.holdings)) {
     for (const h of state.holdings) {
       const qty = h.quantity ?? h.shares ?? 0;
       const price = h.price ?? h.currentPrice ?? 0;
       const valCents = h.value ?? Math.round(qty * price * 100);
       const valIdr = Math.max(0, Math.round(E.convert(state, valCents, h.currency || 'IDR', 'IDR') / 100));
+      if (h.accountId) {
+        holdingsIdrByAccount.set(h.accountId, (holdingsIdrByAccount.get(h.accountId) || 0) + valIdr);
+      }
       const lower = (h.name + ' ' + (h.symbol || '')).toLowerCase();
       const aType = (h.assetClass || h.assetType || h.type || '').toLowerCase();
       if (aType === 'gold' || /\b(emas|gold|galeri24|antam)\b/i.test(lower)) {
         goldAndPrecious += valIdr;
       } else {
         investments += valIdr;
+      }
+    }
+  }
+
+  if (state && Array.isArray(state.accounts)) {
+    for (const a of state.accounts) {
+      const balIdr = Math.max(0, Math.round(E.convert(state, a.balance, a.currency || state.currency, 'IDR') / 100));
+      if (a.type === 'Investment') {
+        // Avoid double-counting holdings already summed from state.holdings (keep only uninvested residual balance)
+        const backedIdr = holdingsIdrByAccount.get(a.id) || 0;
+        investments += Math.max(0, balIdr - backedIdr);
+      } else if (a.type === 'Property') {
+        // Excluded from Zakat Maal (personal property)
+      } else {
+        cashAndEquivalents += balIdr;
       }
     }
   }
@@ -8653,33 +8687,20 @@ function runFinancialStressTest(state, options = {}) {
   const baseMonthlyOutflows = debtMinimums + recurringExpenses;
 
   const scenarioType = options.scenarioType || 'job_loss';
-  let incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 1.0;
-  let expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.0;
-  let oneTimeEmergencyCost = options.oneTimeEmergencyCost != null ? options.oneTimeEmergencyCost : 0;
-  let debtRateSpikePct = options.debtRateSpikePct != null ? options.debtRateSpikePct : 0.0;
-  let discretionaryCutPct = options.discretionaryCutPct != null ? options.discretionaryCutPct : 0.0;
-
-  if (scenarioType === 'job_loss') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 1.0;
-    expenseShockPct = 0.0;
-    oneTimeEmergencyCost = 0;
-    debtRateSpikePct = 0.0;
-  } else if (scenarioType === 'medical_emergency') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.2;
-    oneTimeEmergencyCost = options.oneTimeEmergencyCost != null ? options.oneTimeEmergencyCost : (currency === 'IDR' ? 5000000000 : 350000);
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.15;
-    debtRateSpikePct = 0.0;
-  } else if (scenarioType === 'interest_spike') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.0;
-    debtRateSpikePct = options.debtRateSpikePct != null ? options.debtRateSpikePct : 0.04;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.10;
-  } else if (scenarioType === 'market_crash') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.25;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.05;
-  } else if (scenarioType === 'stagflation') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.0;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.25;
-  }
+  const presetDefaults = {
+    job_loss:          { incomeDropPct: 1.0,  expenseShockPct: 0.0,  oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 },
+    medical_emergency: { incomeDropPct: 0.2,  expenseShockPct: 0.15, oneTimeEmergencyCost: currency === 'IDR' ? 5000000000 : 350000, debtRateSpikePct: 0.0, discretionaryCutPct: 0.0 },
+    interest_spike:    { incomeDropPct: 0.0,  expenseShockPct: 0.10, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.04, discretionaryCutPct: 0.0 },
+    market_crash:      { incomeDropPct: 0.25, expenseShockPct: 0.05, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 },
+    stagflation:       { incomeDropPct: 0.0,  expenseShockPct: 0.25, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.02, discretionaryCutPct: 0.0 },
+    custom:            { incomeDropPct: 1.0,  expenseShockPct: 0.0,  oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 }
+  };
+  const preset = presetDefaults[scenarioType] || presetDefaults.job_loss;
+  const incomeDropPct = options.incomeDropPct ?? preset.incomeDropPct;
+  const expenseShockPct = options.expenseShockPct ?? preset.expenseShockPct;
+  const oneTimeEmergencyCost = options.oneTimeEmergencyCost ?? preset.oneTimeEmergencyCost;
+  const debtRateSpikePct = options.debtRateSpikePct ?? preset.debtRateSpikePct;
+  const discretionaryCutPct = options.discretionaryCutPct ?? preset.discretionaryCutPct;
 
   const shockedIncome = Math.round(monthlyIncome * (1 - incomeDropPct));
   const extraMonthlyDebtInterest = Math.round((totalDebt * debtRateSpikePct) / 12);
@@ -8688,7 +8709,8 @@ function runFinancialStressTest(state, options = {}) {
   const shockedExpenses = Math.max(0, Math.round(recurringExpenses * (1 + expenseShockPct)) - discretionarySavings);
   const shockedDebtMinimums = debtMinimums + extraMonthlyDebtInterest;
   const shockedMonthlyOutflows = shockedExpenses + shockedDebtMinimums;
-  const monthlyNetCashBurn = Math.max(0, shockedMonthlyOutflows - shockedIncome);
+  const monthlyNetCashFlow = shockedIncome - shockedMonthlyOutflows;
+  const monthlyNetCashBurn = Math.max(0, -monthlyNetCashFlow);
   const startingLiquidAfterEmergency = Math.max(0, liquidCash - oneTimeEmergencyCost);
 
   let deterministicRunwayMonths = 0;
@@ -8730,7 +8752,10 @@ function runFinancialStressTest(state, options = {}) {
       const randomSpike = uniform() < 0.05 ? Math.round(shockedMonthlyOutflows * (0.5 + uniform())) : 0;
       const actualOutflow = Math.max(0, shockedMonthlyOutflows + expenseVariance + randomSpike);
       bal += (shockedIncome - actualOutflow);
-      if (bal <= 0) bal = 0;
+      if (bal <= 0) {
+        bal = 0;
+        if (ruinedMonth === null) ruinedMonth = m;
+      }
       monthTrajectories[m].push(bal);
     }
 
@@ -8775,6 +8800,7 @@ function runFinancialStressTest(state, options = {}) {
     discretionarySavings,
     oneTimeEmergencyCost,
     startingLiquidAfterEmergency,
+    monthlyNetCashFlow,
     monthlyNetCashBurn,
     deterministicRunwayMonths,
     ruinProb12: ruinedAt12 / simPaths,
@@ -9960,6 +9986,22 @@ function duplicates(state,row){
 
 function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  const rows = Array.isArray(draftRows) ? draftRows : [];
+ const reportingCurrency = state?.currency || 'IDR';
+ const fallbackRates = { IDR: 1, USD: 16000, EUR: 17400, GBP: 20400, SGD: 12000, AUD: 10500, JPY: 105 };
+ const toReporting = (amt, fromCur) => {
+  const value = Number.isSafeInteger(amt) ? amt : Math.round(amt || 0);
+  if (!value || !fromCur || fromCur === reportingCurrency) return value;
+  const eng = root.InveysEngine || (typeof require === 'function' ? (() => { try { return require('./engine'); } catch { return null; } })() : null);
+  if (eng?.convert && state?.fx?.rates?.[fromCur] && state?.fx?.rates?.[reportingCurrency]) {
+   return eng.convert(state, value, fromCur, reportingCurrency);
+  }
+  const rf = state?.fx?.rates?.[fromCur] || fallbackRates[fromCur];
+  const rt = state?.fx?.rates?.[reportingCurrency] || fallbackRates[reportingCurrency];
+  if (Number.isFinite(rf) && rf > 0 && Number.isFinite(rt) && rt > 0) {
+   return Math.round((value * rf) / rt);
+  }
+  return value;
+ };
  let newCount = 0;
  let exactMatchCount = 0;
  let potentialDuplicateCount = 0;
@@ -10002,12 +10044,16 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
    newCount++;
   }
 
+  const acc = (state?.accounts || []).find(a => a.id === (d.accountId || targetAccountId));
+  const draftCurrency = d.currency || acc?.currency || reportingCurrency;
+  const reportingAmt = toReporting(d.amount || 0, draftCurrency);
+
   if (status === 'new') {
-   if (d.kind === 'income') newIncomeSum += (d.amount || 0);
-   else if (d.kind === 'expense') newExpenseSum += (d.amount || 0);
+   if (d.kind === 'income') newIncomeSum += reportingAmt;
+   else if (d.kind === 'expense') newExpenseSum += reportingAmt;
   } else {
-   if (d.kind === 'income') dupIncomeSum += (d.amount || 0);
-   else if (d.kind === 'expense') dupExpenseSum += (d.amount || 0);
+   if (d.kind === 'income') dupIncomeSum += reportingAmt;
+   else if (d.kind === 'expense') dupExpenseSum += reportingAmt;
   }
 
   return {
@@ -10025,6 +10071,7 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  });
 
  return {
+  currency: reportingCurrency,
   total: rows.length,
   newCount,
   duplicateCount: exactMatchCount + potentialDuplicateCount + transferPairCount,
@@ -10114,8 +10161,9 @@ function quickRecord(text,account,today,accounts=[]){
    const aName=a.name.toLowerCase();
    const aTokens=aName.split(/[\s-_/]+/).filter(x=>x.length>=2);
    for(const token of aTokens){
-    const fromRe=new RegExp(`\\bdari\\s+${token}\\b|\\bfrom\\s+${token}\\b`,'i');
-    const toRe=new RegExp(`\\bke\\s+${token}\\b|\\bto\\s+${token}\\b`,'i');
+    const safeTok=token.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const fromRe=new RegExp(`\\bdari\\s+${safeTok}\\b|\\bfrom\\s+${safeTok}\\b`,'i');
+    const toRe=new RegExp(`\\bke\\s+${safeTok}\\b|\\bto\\s+${safeTok}\\b`,'i');
     if(fromRe.test(sLower))srcAcc=a;
     if(toRe.test(sLower))dstAcc=a;
    }
@@ -11698,6 +11746,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         text=`Your highest recorded APR is <b>${d.apr}%</b> on <b>${user(d.name)}</b>, with a balance of ${money(d.balance,false,d.currency)}. Its minimum monthly payment is ${money(d.minimum,false,d.currency)}. Compare extra payments in Debt management, then check the liquidity impact in Scenarios. Higher-interest repayment may reduce modeled interest costs, but fees, promotional terms, and your cash needs matter.\n\n[[action:nav:debt|Manage Debts & Payoff|Compare payoff schedules and interest savings|📊]]`;
       }
     }
+    else if (/stress|runway|ruin|crisis|emergency fund|layoff|phk|krisis/.test(lower)) {
+      const res = F.runFinancialStressTest(viewState(), {scenarioType: 'job_loss'});
+      const runwayText = res.deterministicRunwayMonths >= 999 ? 'indefinite (surplus)' : res.deterministicRunwayMonths.toFixed(1) + ' months';
+      text = `Under a simulated severe shock (e.g. 100% job loss), your liquid cash of <b>${money(res.liquidCash)}</b> provides a survival runway of approximately <b>${runwayText}</b> (net cash burn ${money(res.monthlyNetCashBurn)}/mo). Your 12-month cash ruin probability is <b>${(res.ruinProb12*100).toFixed(0)}%</b>.\n\n[[action:nav:stresstest|Open Stress-Test & Runway Simulator|Model job loss, medical emergencies, inflation and ruin risks|🛡️]]`;
+    }
     else if (/emergency|reserve|darurat|cadangan/.test(lower)) {
       const g = viewState().goals.find(g => /emergency|darurat|reserve/i.test(g.name)) || viewState().goals[0];
       const actionCard = g ? `\n\n[[action:fund:${g.id}|Fund Emergency Reserve|Allocate liquid savings toward this reserve|🎯]]` : `\n\n[[action:goal-new|Create Emergency Reserve Goal|Set a target for unexpected expenses|🎯]]`;
@@ -11712,19 +11765,14 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     else if (/worth|position|asset|financ|balance|summary|posisi|keuangan|aset|saldo/.test(lower)) {
       text=`Your recorded net worth is <b>${money(p.netWorth)}</b>: <b>${money(p.assets)}</b> in assets less <b>${money(p.liabilities)}</b> in liabilities. Your liquid funds total ${money(p.liquid)}. These are manual balance snapshots, not bank-verified records. Review the dates in Accounts before making a consequential decision.\n\n[[action:nav:accounts|View All Accounts|Review balances and asset breakdown|🏦]]\n[[action:nav:calendar|View Bills & Calendar|Check upcoming subscriptions and paydays|📅]]`;
     }
-    else if (/tax|pph|pph21|\bter\b|spt|djp/.test(lower)) {
-      text=`Indonesian employee income tax uses the <b>TER (Average Effective Rate) PP 58/2023</b> framework for monthly withholding (Jan–Nov) and Article 17 UU HPP progressive recalculation in December. You can also export your year-end assets & debts to official DJP Online tax codes.\n\n[[action:open-tax-pph21|PPh 21 TER 2024 Calculator|Simulate monthly withholding and December adjustment|🧮]]\n[[action:open-tax-djp|DJP Online Asset Recap|Copy asset & liability tables for e-Form|📑]]`;
-    }
     else if (/umkm|business tax|0\.5%|pp55/.test(lower)) {
       text=`Under <b>PP 55/2022</b>, Indonesian individual entrepreneurs enjoy a <b>tax-free revenue threshold up to Rp 500 Million/year</b>. Gross revenue exceeding Rp 500 Million is subject to 0.5% Final Tax.\n\n[[action:open-tax-umkm|UMKM Final Tax 0.5%|Simulate business tax obligations and DJP billing code|🏪]]`;
     }
+    else if (/tax|pph|pph21|\bter\b|spt|djp/.test(lower)) {
+      text=`Indonesian employee income tax uses the <b>TER (Average Effective Rate) PP 58/2023</b> framework for monthly withholding (Jan–Nov) and Article 17 UU HPP progressive recalculation in December. You can also export your year-end assets & debts to official DJP Online tax codes.\n\n[[action:open-tax-pph21|PPh 21 TER 2024 Calculator|Simulate monthly withholding and December adjustment|🧮]]\n[[action:open-tax-djp|DJP Online Asset Recap|Copy asset & liability tables for e-Form|📑]]`;
+    }
     else if (/zakat|mal|maal|charity|nisab/.test(lower)) {
       text=`Zakat Maal is mandatory at <b>2.5%</b> when net zakatable wealth (cash, gold, investments minus short-term debts) reaches the <b>Nisab threshold of 85 grams of gold</b> and has been held for one lunar year (haul).\n\n[[action:open-tax-zakat|Zakat Maal & Income Calculator|Verify nisab qualification and compute 2.5% zakat|🪙]]`;
-    }
-    else if (/stress|runway|ruin|crisis|emergency fund|layoff|phk|krisis/.test(lower)) {
-      const res = F.runFinancialStressTest(viewState(), {scenarioType: 'job_loss'});
-      const runwayText = res.deterministicRunwayMonths >= 999 ? 'indefinite (surplus)' : res.deterministicRunwayMonths.toFixed(1) + ' months';
-      text = `Under a simulated severe shock (e.g. 100% job loss), your liquid cash of <b>${money(res.liquidCash)}</b> provides a survival runway of approximately <b>${runwayText}</b> (net cash burn ${money(res.monthlyNetCashBurn)}/mo). Your 12-month cash ruin probability is <b>${(res.ruinProb12*100).toFixed(0)}%</b>.\n\n[[action:nav:stresstest|Open Stress-Test & Runway Simulator|Model job loss, medical emergencies, inflation and ruin risks|🛡️]]`;
     }
     else text='I can explain your financial position, monthly cash-flow plan, reserve coverage, goal progress, or debt records. Choose one of the suggested questions. I cannot answer this reliably from the supported local calculations.';
     if(state.language==='id')return answerIndonesian(q,p);
@@ -11781,6 +11829,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         text=`APR tertinggi tercatat adalah <b>${d.apr}%</b> pada ${user(d.name)}, dengan saldo ${money(d.balance,false,d.currency)} dan pembayaran minimum ${money(d.minimum,false,d.currency)} per bulan. Bandingkan pembayaran tambahan di Pengelolaan utang dan dampak likuiditasnya di Skenario. Biaya, perubahan bunga, dan kebutuhan kas dapat mengubah hasil.\n\n[[action:nav:debt|Buka Pengelolaan Utang|Bandingkan simulasi pelunasan dan penghematan bunga|📊]]`;
       }
     }
+    else if(/stress|runway|ruin|krisis|phk|layoff|kebangkrutan|bertahan/.test(lower)) {
+      const res = F.runFinancialStressTest(viewState(), {scenarioType: 'job_loss'});
+      const runwayText = res.deterministicRunwayMonths >= 999 ? 'tidak terbatas (surplus)' : res.deterministicRunwayMonths.toFixed(1) + ' bulan';
+      text = `Berdasarkan simulasi guncangan finansial ekstrem (skenario kehilangan pekerjaan / PHK), cadangan kas likuid Anda sebesar <b>${money(res.liquidCash)}</b> diproyeksikan bertahan selama <b>${runwayText}</b> (net cash burn ${money(res.monthlyNetCashBurn)}/bulan). Probabilitas kebangkrutan kas dalam 12 bulan adalah <b>${(res.ruinProb12*100).toFixed(0)}%</b>.\n\n[[action:nav:stresstest|Uji Ketahanan Finansial (Stress-Test)|Simulasi runway kas & risiko kebangkrutan saat krisis|🛡️]]`;
+    }
     else if(/emergency|reserve|darurat|cadangan/.test(lower)) {
       const g = viewState().goals.find(g => /emergency|darurat|reserve/i.test(g.name)) || viewState().goals[0];
       const actionCard = g ? `\n\n[[action:fund:${g.id}|Alokasikan ke Dana Darurat|Tambahkan pencadangan dari dana likuid Anda|🎯]]` : `\n\n[[action:goal-new|Buat Target Dana Darurat|Tentukan sasaran cadangan untuk kebutuhan darurat|🎯]]`;
@@ -11795,19 +11848,14 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     else if(/worth|position|asset|financ|balance|summary|posisi|keuangan|aset|saldo/.test(lower)) {
       text=`Kekayaan bersih tercatat <b>${money(p.netWorth)}</b>: aset <b>${money(p.assets)}</b> dikurangi liabilitas <b>${money(p.liabilities)}</b>. Dana likuid ${money(p.liquid)}. Saldo merupakan catatan manual, bukan verifikasi bank. Kurs: ${user(state.fx.source)} (${state.fx.date}). Tinjau data sebelum mengambil keputusan.\n\n[[action:nav:accounts|Buka Daftar Rekening & Aset|Tinjau saldo dan rincian kepemilikan|🏦]]\n[[action:nav:calendar|Buka Kalender Tagihan|Cek jatuh tempo tagihan rutin dan langganan|📅]]`;
     }
-    else if(/tax|pajak|pph|pph21|\bter\b|spt|djp/.test(lower)) {
-      text=`Pajak penghasilan karyawan kini menggunakan skema <b>TER (Tarif Efektif Rata-rata) PP 58/2023</b> untuk masa pajak Januari–November dan perhitungan ulang Pasal 17 UU HPP pada masa Desember. Anda juga dapat mengekspor rekapitulasi harta & utang ke kode resmi DJP Online (SPT 1770 / 1770 S).\n\n[[action:open-tax-pph21|Kalkulator PPh 21 TER 2024|Simulasi potongan gaji bulanan & penyesuaian Desember|🧮]]\n[[action:open-tax-djp|Rekap Harta SPT DJP Online|Salin tabel aset & utang langsung ke e-Form|📑]]`;
-    }
     else if(/umkm|bisnis|0\.5%|pp55/.test(lower)) {
       text=`Berdasarkan <b>PP 55 Tahun 2022</b>, Wajib Pajak Orang Pribadi UMKM menikmati fasilitas <b>omzet bebas pajak hingga Rp 500 Juta setahun</b>. Peredaran bruto di atas Rp 500 Juta dikenakan PPh Final 0,5%.\n\n[[action:open-tax-umkm|Kalkulator PPh Final UMKM|Simulasi kewajiban pajak usaha & kode billing DJP|🏪]]`;
     }
+    else if(/tax|pajak|pph|pph21|\bter\b|spt|djp/.test(lower)) {
+      text=`Pajak penghasilan karyawan kini menggunakan skema <b>TER (Tarif Efektif Rata-rata) PP 58/2023</b> untuk masa pajak Januari–November dan perhitungan ulang Pasal 17 UU HPP pada masa Desember. Anda juga dapat mengekspor rekapitulasi harta & utang ke kode resmi DJP Online (SPT 1770 / 1770 S).\n\n[[action:open-tax-pph21|Kalkulator PPh 21 TER 2024|Simulasi potongan gaji bulanan & penyesuaian Desember|🧮]]\n[[action:open-tax-djp|Rekap Harta SPT DJP Online|Salin tabel aset & utang langsung ke e-Form|📑]]`;
+    }
     else if(/zakat|mal|maal|profesi|nisab/.test(lower)) {
       text=`Zakat Maal wajib dikeluarkan sebesar <b>2,5%</b> apabila harta simpanan likuid (kas, emas, investasi) setelah dikurangi utang lancar telah mencapai <b>Nisab 85 gram emas</b> dan tersimpan selama 1 tahun (haul).\n\n[[action:open-tax-zakat|Kalkulator Zakat Maal & Profesi|Periksa ketercapaian nisab & hitung zakat 2,5%|🪙]]`;
-    }
-    else if(/stress|runway|ruin|krisis|phk|darurat|kebangkrutan|bertahan/.test(lower)) {
-      const res = F.runFinancialStressTest(viewState(), {scenarioType: 'job_loss'});
-      const runwayText = res.deterministicRunwayMonths >= 999 ? 'tidak terbatas (surplus)' : res.deterministicRunwayMonths.toFixed(1) + ' bulan';
-      text = `Berdasarkan simulasi guncangan finansial ekstrem (skenario kehilangan pekerjaan / PHK), cadangan kas likuid Anda sebesar <b>${money(res.liquidCash)}</b> diproyeksikan bertahan selama <b>${runwayText}</b> (net cash burn ${money(res.monthlyNetCashBurn)}/bulan). Probabilitas kebangkrutan kas dalam 12 bulan adalah <b>${(res.ruinProb12*100).toFixed(0)}%</b>.\n\n[[action:nav:stresstest|Uji Ketahanan Finansial (Stress-Test)|Simulasi runway kas & risiko kebangkrutan saat krisis|🛡️]]`;
     }
     else text='Saya dapat menjelaskan posisi keuangan, arus kas bulanan, cakupan dana likuid, tujuan, dan utang. Pilih pertanyaan yang disediakan. Saya tidak memiliki data yang memadai untuk menjawab topik lain secara andal.';
     return text + '<p class="invi-signature-footer"><small>✨ <em>Tetap cermat. Tetap terarah. Terus bertumbuh.</em></small></p>';
@@ -11821,7 +11869,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
   function mcChart(){if(!mcResult)return '';const bands=mcResult.bands,W=$('#mc-chart')?.clientWidth||600,H=205,L=65,R=15,T=15,B=28,maximum=Math.max(1,...bands.map(b=>b.p90))*1.08;const x=i=>L+i*(W-L-R)/(bands.length-1),y=n=>H-B-n/maximum*(H-T-B);const path=(key,arr=bands)=>arr.map((b,i)=>`${i?'L':'M'}${x(b.year).toFixed(1)},${y(b[key]).toFixed(1)}`).join(' ');const band=path('p90')+' '+bands.slice().reverse().map(b=>`L${x(b.year).toFixed(1)},${y(b.p10).toFixed(1)}`).join(' ')+' Z';const title=bands.map(b=>`${b.year}: P10 ${money(b.p10)}, P50 ${money(b.p50)}, P90 ${money(b.p90)}`).join('; ');return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape(title)}">${Array.from({length:4},(_,i)=>{const n=maximum*i/3;return `<line x1="${L}" x2="${W-R}" y1="${y(n)}" y2="${y(n)}" stroke="var(--line)"/><text x="0" y="${y(n)+3}">${money(n,true)}</text>`;}).join('')}<path d="${band}" fill="#a9ca7d" opacity=".24"/><path d="${path('p50')}" fill="none" stroke="#8eaf65" stroke-width="2.5"/>${bands.filter(b=>b.year===0||b.year===bands.length-1||b.year%Math.max(1,Math.ceil(bands.length/5))===0).map(b=>`<text x="${x(b.year)}" y="${H-5}" text-anchor="${b.year===0?'start':b.year===bands.length-1?'end':'middle'}">${state.language==='id'?'Thn':'Yr'} ${b.year}</text>`).join('')}</svg>`;}
   function runMonteCarlo(formElement){const data=Object.fromEntries(new FormData(formElement));try{const config={initial:positive(data.initial,true),monthly:positive(data.monthly,true),years:Number(data.years),mean:Number(data.mean),volatility:Number(data.volatility),inflation:Number(data.inflation),target:positive(data.target,true),paths:Number(data.paths),seed:Number(data.seed)};mcResult=E.monteCarlo({...config,mean:config.mean/100,volatility:config.volatility/100,inflation:config.inflation/100});mcConfig=config;$('#mc-error').textContent='';$('#mc-result').innerHTML=mcOutput();$('#mc-chart').innerHTML=mcChart();localize();}catch(e){$('#mc-error').textContent=t(e.message);}}
 
-  let stressConfig = null;
+  let stressConfig = null, lastStressResult = null;
   function defaultStressConfig() {
     return {
       scenarioType: 'job_loss',
@@ -11868,11 +11916,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     }
     render();
   }
-  function stressSlider(id, label, min, max, step, val, unit, desc) {
+  function stressSlider(id, label, min, max, step, val, unit, desc, displayText = null) {
     return `<div class="stress-slider-field" style="margin-bottom:14px">
       <label class="slider-label" for="${id}" style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:4px">
         <span>${label}<small style="display:block;font-weight:normal;color:var(--muted);font-size:11px">${desc}</small></span>
-        <output id="val-${id}" style="font-size:13px;font-weight:700;color:var(--ink)">${val}${unit}</output>
+        <output id="val-${id}" style="font-size:13px;font-weight:700;color:var(--ink)">${displayText != null ? displayText : `${val}${unit}`}</output>
       </label>
       <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}" style="width:100%;accent-color:var(--accent,#34d399)">
     </div>`;
@@ -11898,7 +11946,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${escape(L('Grafik Trajektori Kas Stress-Test','Stress-Test Cash Trajectory Chart'))}">
       ${yTicks}
       ${xTicks}
-      <polygon points="${bandArea.replace(/^[ML]/, '').replace(/ [ML]/g, ' ')}" fill="rgba(52, 211, 153, 0.15)"/>
+      <path d="${bandArea}" fill="rgba(52, 211, 153, 0.15)"/>
       <path d="${path('p90')}" fill="none" stroke="#10b981" stroke-width="1.5" stroke-dasharray="3,3"/>
       <path d="${path('p50')}" fill="none" stroke="var(--accent, #34d399)" stroke-width="2.5"/>
       <path d="${path('p10')}" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="3,3"/>
@@ -11912,7 +11960,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       form(
         field(L('Nama sasaran','Goal name'),'name',L('Dana Darurat (Imunisasi Krisis)','Emergency Reserve Fund'),'text','required maxlength="120"')+
         field(L('Simbol','Symbol'),'emoji','🛡️','select',options(['🛡️','◎','⌂','✈','◌','✦','♡'],'🛡️'))+
-        field(L('Target dana darurat','Target amount'),'target',targetCents>0?targetCents/100:10000000,'number','min="0.01" required')+
+        field(L('Target dana darurat','Target amount'),'target',targetCents>0?targetCents/100:(state.currency==='IDR'?10000000:1000),'number','min="0.01" required')+
         field(L('Alokasi saat ini','Current allocation'),'saved',0,'number','min="0" required')+
         field(L('Rencana tabungan per bulan','Monthly contribution'),'monthly',0,'number','min="0" required')+
         ownerField({ownerId:'shared'})+
@@ -11930,45 +11978,20 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       }
     );
   }
-  function updateStressTestView() {
-    if (page === 'stresstest') render();
-  }
-  function stresstest() {
-    if (!stressConfig) stressConfig = defaultStressConfig();
-    const r = F.runFinancialStressTest(viewState(), stressConfig);
+  function stressSummaryMeta(r) {
     const runwayClass = r.deterministicRunwayMonths >= 12 ? 'safe' : r.deterministicRunwayMonths >= 6 ? 'warning' : 'danger';
-    const runwayDisplay = r.deterministicRunwayMonths >= 999 
-      ? L('∞ (Surplus Kas)', '∞ (Cash Surplus)') 
+    const runwayDisplay = r.deterministicRunwayMonths >= 999
+      ? L('∞ (Surplus Kas)', '∞ (Cash Surplus)')
       : `${r.deterministicRunwayMonths.toFixed(1)} ${L('Bulan', 'Months')}`;
-    const burnDisplay = r.monthlyNetCashBurn > 0
-      ? `<span style="color:#ef4444">−${money(r.monthlyNetCashBurn)} / ${L('bln','mo')}</span>`
-      : `<span style="color:#10b981">+${money(-r.monthlyNetCashBurn)} / ${L('bln','mo')}</span>`;
-
-    const presets = [
-      { id: 'job_loss', icon: '💼', name: L('PHK / Hilang Gaji', 'Job Loss') },
-      { id: 'medical_emergency', icon: '🏥', name: L('Darurat Medis', 'Medical Emergency') },
-      { id: 'interest_spike', icon: '📈', name: L('Lonjakan Bunga Utang', 'Interest Rate Spike') },
-      { id: 'market_crash', icon: '📉', name: L('Resesi & Penurunan Pasar', 'Market Crash & Recession') },
-      { id: 'stagflation', icon: '⚡', name: L('Stagflasi Biaya Hidup', 'Stagflation (+25% Cost)') },
-      { id: 'custom', icon: '🛠️', name: L('Kustom Slider', 'Custom Parameters') }
-    ];
-
-    const presetButtons = presets.map(p => `
-      <button type="button" class="stress-preset-btn ${stressConfig.scenarioType === p.id ? 'active' : ''}" data-action="stress-preset:${p.id}">
-        <span>${p.icon}</span> ${escape(p.name)}
-      </button>
-    `).join('');
-
-    return header(
-      L('Uji Ketahanan & Simulasi Runway Kas', 'Stress-Test & Cash Ruin Simulator'),
-      L('Simulasi daya tahan finansial saat krisis: runway kas likuid, probabilitas kebangkrutan stokastik Monte Carlo, dan rencana imunisasi buffer.', 'Financial resilience under severe shocks: liquid cash survival runway, stochastic Monte Carlo ruin probability, and buffer immunization.'),
-      button(L('Reset Asumsi', 'Reset Assumptions'), 'stress-reset', '', 'shield'),
-      'STRESS TEST & RESILIENCE'
-    ) + planningSwitcher('stresstest') + `
-      <div class="stress-presets-wrap">
-        ${presetButtons}
-      </div>
-
+    const netFlow = r.monthlyNetCashFlow != null ? r.monthlyNetCashFlow : (r.shockedIncome - r.shockedMonthlyOutflows);
+    const burnDisplay = netFlow < 0
+      ? `<span style="color:#ef4444">−${money(-netFlow)} / ${L('bln','mo')}</span>`
+      : `<span style="color:#10b981">+${money(netFlow)} / ${L('bln','mo')}</span>`;
+    return { runwayClass, runwayDisplay, burnDisplay };
+  }
+  function stressHeroHtml(r) {
+    const { runwayClass, runwayDisplay, burnDisplay } = stressSummaryMeta(r);
+    return `
       <div class="stress-runway-hero ${runwayClass}">
         <div>
           <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">
@@ -12001,46 +12024,10 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             </div>
           </div>
         </div>
-      </div>
-
-      <div class="content-grid">
-        <section class="panel panel-pad">
-          <div class="panel-head">
-            <div>
-              <h2>${L('Trajektori Kas 36 Bulan (Simulasi Monte Carlo)', '36-Month Cash Trajectory (Monte Carlo Simulation)')}</h2>
-              <p>${L('1.000 simulasi jalur stokastik dengan shock belanja tidak terduga.', '1,000 stochastic simulation paths with irregular expense spikes.')}</p>
-            </div>
-            <span class="badge ${runwayClass}">${runwayDisplay}</span>
-          </div>
-          <div class="chart-container" id="stress-chart">
-            ${stressChart(r)}
-          </div>
-          <div class="mc-legend" style="margin-top:10px">
-            <span><span style="color:#10b981">┄</span> ${L('P90 (Jalur Optimis)','P90 (Optimistic path)')}</span>
-            <span><span style="color:var(--accent,#34d399)">—</span> ${L('P50 (Median Trajektori)','P50 (Median trajectory)')}</span>
-            <span><span style="color:#ef4444">┄</span> ${L('P10 (Jalur Pesimis)','P10 (Pessimistic shock path)')}</span>
-          </div>
-        </section>
-
-        <section class="panel panel-pad">
-          <div class="panel-head">
-            <div>
-              <h2>${L('Parameter & Sensitivitas Guncangan', 'Shock Parameters & Sensitivity')}</h2>
-              <p>${L('Sesuaikan slider untuk menguji skenario krisis kustom.', 'Adjust sliders to stress-test custom crisis scenarios.')}</p>
-            </div>
-            <span class="badge blue">${stressConfig.scenarioType.toUpperCase()}</span>
-          </div>
-
-          <div style="margin-top:14px">
-            ${stressSlider('stress-income-drop', L('Penurunan Pendapatan (%)', 'Income Loss (%)'), 0, 100, 5, Math.round(stressConfig.incomeDropPct * 100), '%', L('Persentase gaji/pemasukan rutin yang hilang', 'Percentage of regular salary/inflows lost'))}
-            ${stressSlider('stress-expense-shock', L('Kenaikan Pengeluaran Rutin (%)', 'Expense Inflation Shock (%)'), 0, 100, 5, Math.round(stressConfig.expenseShockPct * 100), '%', L('Inflasi atau kenaikan biaya operasional keluarga', 'Living cost inflation or shock on recurring flows'))}
-            ${stressSlider('stress-emergency-cost', L('Biaya Darurat Sekaligus', 'One-Time Emergency Cost'), 0, (state.currency === 'IDR' ? 100000000 : 10000), (state.currency === 'IDR' ? 5000000 : 500), stressConfig.oneTimeEmergencyCost / 100, '', L('Biaya medis/kerusakan mendadak yang memotong kas awal', 'Immediate deductible or lump-sum emergency expense'))}
-            ${stressSlider('stress-debt-spike', L('Kenaikan Suku Bunga Utang (+% APR)', 'Debt APR Spike (+% APR)'), 0, 15, 1, Math.round(stressConfig.debtRateSpikePct * 100), '%', L('Lonjakan suku bunga mengambang pinjaman/KPR', 'Variable rate hike on outstanding liabilities'))}
-            ${stressSlider('stress-discretionary-cut', L('Pemangkasan Pengeluaran Bebas / Lifestyle (%)', 'Discretionary Spending Cut (%)'), 0, 100, 5, Math.round(stressConfig.discretionaryCutPct * 100), '%', L('Potensi hemat belanja non-pokok untuk memperpanjang runway', 'Austerity belt-tightening to extend survival runway'))}
-          </div>
-        </section>
-      </div>
-
+      </div>`;
+  }
+  function stressImmunizationHtml(r) {
+    return `
       <div class="stress-immunization-card">
         <div class="panel-head">
           <div>
@@ -12062,6 +12049,106 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             🛡️ ${L('Buat Sasaran Buffer Penuh (12 Bln)', 'Create Full Buffer Goal (12-Mo Buffer)')}
           </button>
         </div>
+      </div>`;
+  }
+  function updateStressTestView() {
+    if (page !== 'stresstest') return;
+    if (!stressConfig) stressConfig = defaultStressConfig();
+    const r = F.runFinancialStressTest(viewState(), stressConfig);
+    lastStressResult = r;
+    const { runwayClass, runwayDisplay } = stressSummaryMeta(r);
+    const heroSlot = $('#stress-hero-slot');
+    if (heroSlot) heroSlot.innerHTML = stressHeroHtml(r);
+    const chartSlot = $('#stress-chart');
+    if (chartSlot) chartSlot.innerHTML = stressChart(r);
+    const runwayBadge = $('#stress-runway-badge');
+    if (runwayBadge) {
+      runwayBadge.className = `badge ${runwayClass}`;
+      runwayBadge.textContent = runwayDisplay;
+    }
+    const modeBadge = $('#stress-mode-badge');
+    if (modeBadge) modeBadge.textContent = stressConfig.scenarioType.toUpperCase();
+    const immSlot = $('#stress-immunization-slot');
+    if (immSlot) immSlot.innerHTML = stressImmunizationHtml(r);
+    for (const btn of $$('.stress-preset-btn')) {
+      btn.classList.toggle('active', btn.dataset.action === `stress-preset:${stressConfig.scenarioType}`);
+    }
+  }
+  function stresstest() {
+    if (!stressConfig) stressConfig = defaultStressConfig();
+    const r = F.runFinancialStressTest(viewState(), stressConfig);
+    lastStressResult = r;
+    const { runwayClass, runwayDisplay } = stressSummaryMeta(r);
+
+    const presets = [
+      { id: 'job_loss', icon: '💼', name: L('PHK / Hilang Gaji', 'Job Loss') },
+      { id: 'medical_emergency', icon: '🏥', name: L('Darurat Medis', 'Medical Emergency') },
+      { id: 'interest_spike', icon: '📈', name: L('Lonjakan Bunga Utang', 'Interest Rate Spike') },
+      { id: 'market_crash', icon: '📉', name: L('Resesi & Penurunan Pasar', 'Market Crash & Recession') },
+      { id: 'stagflation', icon: '⚡', name: L('Stagflasi Biaya Hidup', 'Stagflation (+25% Cost)') },
+      { id: 'custom', icon: '🛠️', name: L('Kustom Slider', 'Custom Parameters') }
+    ];
+
+    const presetButtons = presets.map(p => `
+      <button type="button" class="stress-preset-btn ${stressConfig.scenarioType === p.id ? 'active' : ''}" data-action="stress-preset:${p.id}">
+        <span>${p.icon}</span> ${escape(p.name)}
+      </button>
+    `).join('');
+
+    return header(
+      L('Uji Ketahanan & Simulasi Runway Kas', 'Stress-Test & Cash Ruin Simulator'),
+      L('Simulasi daya tahan finansial saat krisis: runway kas likuid, probabilitas kebangkrutan stokastik Monte Carlo, dan rencana imunisasi buffer.', 'Financial resilience under severe shocks: liquid cash survival runway, stochastic Monte Carlo ruin probability, and buffer immunization.'),
+      button(L('Reset Asumsi', 'Reset Assumptions'), 'stress-reset', '', 'shield'),
+      'STRESS TEST & RESILIENCE'
+    ) + planningSwitcher('stresstest') + `
+      <div class="stress-presets-wrap">
+        ${presetButtons}
+      </div>
+
+      <div id="stress-hero-slot">
+        ${stressHeroHtml(r)}
+      </div>
+
+      <div class="content-grid">
+        <section class="panel panel-pad">
+          <div class="panel-head">
+            <div>
+              <h2>${L('Trajektori Kas 36 Bulan (Simulasi Monte Carlo)', '36-Month Cash Trajectory (Monte Carlo Simulation)')}</h2>
+              <p>${L('1.000 simulasi jalur stokastik dengan shock belanja tidak terduga.', '1,000 stochastic simulation paths with irregular expense spikes.')}</p>
+            </div>
+            <span class="badge ${runwayClass}" id="stress-runway-badge">${runwayDisplay}</span>
+          </div>
+          <div class="chart-container" id="stress-chart">
+            ${stressChart(r)}
+          </div>
+          <div class="mc-legend" style="margin-top:10px">
+            <span><span style="color:#10b981">┄</span> ${L('P90 (Jalur Optimis)','P90 (Optimistic path)')}</span>
+            <span><span style="color:var(--accent,#34d399)">—</span> ${L('P50 (Median Trajektori)','P50 (Median trajectory)')}</span>
+            <span><span style="color:#ef4444">┄</span> ${L('P10 (Jalur Pesimis)','P10 (Pessimistic shock path)')}</span>
+          </div>
+        </section>
+
+        <section class="panel panel-pad">
+          <div class="panel-head">
+            <div>
+              <h2>${L('Parameter & Sensitivitas Guncangan', 'Shock Parameters & Sensitivity')}</h2>
+              <p>${L('Sesuaikan slider untuk menguji skenario krisis kustom.', 'Adjust sliders to stress-test custom crisis scenarios.')}</p>
+            </div>
+            <span class="badge blue" id="stress-mode-badge">${stressConfig.scenarioType.toUpperCase()}</span>
+          </div>
+
+          <div style="margin-top:14px">
+            ${stressSlider('stress-income-drop', L('Penurunan Pendapatan (%)', 'Income Loss (%)'), 0, 100, 5, Math.round(stressConfig.incomeDropPct * 100), '%', L('Persentase gaji/pemasukan rutin yang hilang', 'Percentage of regular salary/inflows lost'))}
+            ${stressSlider('stress-expense-shock', L('Kenaikan Pengeluaran Rutin (%)', 'Expense Inflation Shock (%)'), 0, 100, 5, Math.round(stressConfig.expenseShockPct * 100), '%', L('Inflasi atau kenaikan biaya operasional keluarga', 'Living cost inflation or shock on recurring flows'))}
+            ${stressSlider('stress-emergency-cost', L('Biaya Darurat Sekaligus', 'One-Time Emergency Cost'), 0, (state.currency === 'IDR' ? 100000000 : 10000), (state.currency === 'IDR' ? 5000000 : 500), stressConfig.oneTimeEmergencyCost / 100, '', L('Biaya medis/kerusakan mendadak yang memotong kas awal', 'Immediate deductible or lump-sum emergency expense'), money(stressConfig.oneTimeEmergencyCost))}
+            ${stressSlider('stress-debt-spike', L('Kenaikan Suku Bunga Utang (+% APR)', 'Debt APR Spike (+% APR)'), 0, 15, 1, Math.round(stressConfig.debtRateSpikePct * 100), '%', L('Lonjakan suku bunga mengambang pinjaman/KPR', 'Variable rate hike on outstanding liabilities'))}
+            ${stressSlider('stress-discretionary-cut', L('Pemangkasan Pengeluaran Bebas / Lifestyle (%)', 'Discretionary Spending Cut (%)'), 0, 100, 5, Math.round(stressConfig.discretionaryCutPct * 100), '%', L('Potensi hemat belanja non-pokok untuk memperpanjang runway', 'Austerity belt-tightening to extend survival runway'))}
+          </div>
+        </section>
+      </div>
+
+      <div id="stress-immunization-slot">
+        ${stressImmunizationHtml(r)}
       </div>
     `;
   }
@@ -12252,7 +12339,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     return results.sort((a,b) => a.day - b.day || a.name.localeCompare(b.name));
   }
 
-  function anomalyAction(name, id, extra, optParam) {
+  function anomalyAction(name, id, extra, optParam, optCurrency) {
     switch (name) {
       case 'anomaly-apply-hike': {
         const newAmt = Number(extra);
@@ -12278,16 +12365,21 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         break;
       }
       case 'anomaly-add-sub': {
-        const vendorName = decodeURIComponent(id || '').trim();
+        let vendorName = id || '';
+        try { vendorName = decodeURIComponent(vendorName); } catch {}
+        vendorName = vendorName.trim();
         const estAmt = Number(extra) || 0;
         const day = Math.min(31, Math.max(1, Number(optParam) || 1));
+        let rawCur = optCurrency || '';
+        try { rawCur = decodeURIComponent(rawCur); } catch {}
+        const currency = E.currencies.includes(rawCur) ? rawCur : state.currency;
         state.subscriptions ??= [];
         const newSub = {
           id: uid(),
           name: vendorName || 'Subscription',
           emoji: F.categoryIcon(vendorName) || '🎬',
           amount: estAmt,
-          currency: state.currency,
+          currency,
           category: 'Subscriptions',
           day,
           cadence: 'monthly',
@@ -12301,8 +12393,10 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         break;
       }
       case 'anomaly-dismiss': {
+        let dismissKey = id || '';
+        try { dismissKey = decodeURIComponent(dismissKey); } catch {}
         state.dismissedAnomalies ??= {};
-        state.dismissedAnomalies[id] = true;
+        state.dismissedAnomalies[dismissKey] = true;
         save();
         render();
         toast(L('Notifikasi anomali diabaikan.', 'Anomaly alert dismissed.'));
@@ -12673,7 +12767,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
                   <button type="button" class="btn btn-sm btn-primary" data-action="anomaly-apply-hike:${escape(h.id)}:${escape(h.newAmount)}" title="${L('Sesuaikan nominal rencana ke harga baru','Update planned amount to new price')}">
                     ⚡ ${L('Sesuaikan Rencana','Update Plan')}
                   </button>
-                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(h.key)}" title="${L('Abaikan notifikasi ini','Dismiss alert')}">
+                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(encodeURIComponent(h.key))}" title="${L('Abaikan notifikasi ini','Dismiss alert')}">
                     ✕ ${L('Abaikan','Dismiss')}
                   </button>
                 </div>
@@ -12696,10 +12790,10 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
                   </div>
                 </div>
                 <div class="anomaly-actions">
-                  <button type="button" class="btn btn-sm btn-primary" data-action="anomaly-add-sub:${encodeURIComponent(u.name)}:${u.estimatedAmount}:${u.day}" title="${L('Tambahkan ke kalender tagihan','Add to recurring calendar')}">
+                  <button type="button" class="btn btn-sm btn-primary" data-action="anomaly-add-sub:${escape(encodeURIComponent(u.name))}:${u.estimatedAmount}:${u.day}:${escape(encodeURIComponent(u.currency || state.currency))}" title="${L('Tambahkan ke kalender tagihan','Add to recurring calendar')}">
                     ➕ ${L('Jadikan Tagihan Rutin','Track in Calendar')}
                   </button>
-                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${u.key}">
+                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(encodeURIComponent(u.key))}">
                     ✕ ${L('Bukan Rutin','Dismiss')}
                   </button>
                 </div>
@@ -12722,7 +12816,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
                   </div>
                 </div>
                 <div class="anomaly-actions">
-                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${s.key}">
+                  <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(encodeURIComponent(s.key))}">
                     ✕ ${L('Mengerti','Dismiss')}
                   </button>
                 </div>
@@ -12854,7 +12948,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     return headerHTML + statsHTML + anomalyHUD + toolbarHTML + `<div class="calendar-view-frame">${viewContent}</div>`;
   }
   $('#language-switch').addEventListener('change',()=>{state.language=$('#language-switch').value;messages=[];render();});
-  $('#currency-switch').addEventListener('change',()=>{const old=state.currency,next=$('#currency-switch').value;if(!E.currencies.includes(next))return;for(const key of ['incomeDelta','expenseDelta','oneTime'])scenario[key]=E.convert(state,scenario[key],old,next);state.currency=next;mcConfig=null;mcResult=null;messages=[];render();});
+  $('#currency-switch').addEventListener('change',()=>{const old=state.currency,next=$('#currency-switch').value;if(!E.currencies.includes(next))return;for(const key of ['incomeDelta','expenseDelta','oneTime'])scenario[key]=E.convert(state,scenario[key],old,next);if(stressConfig){stressConfig.oneTimeEmergencyCost=E.convert(state,stressConfig.oneTimeEmergencyCost,old,next);}lastStressResult=null;state.currency=next;mcConfig=null;mcResult=null;messages=[];render();});
   $('#theme-switch').addEventListener('click',()=>{state.theme=state.theme==='dark'?'light':'dark';save();render();});
   function attachSlideSwitch(el, onSlide) {
     if(!el || typeof el.addEventListener !== 'function') return;
@@ -13236,11 +13330,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         const rowHasError = Boolean(d.errors && Object.keys(d.errors).length > 0);
         const otherAccounts = state.accounts.filter(a=>a.id!==d.accountId);
 
+        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact');
         const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact');
-        const isTransferCounterpart = matches.some(m=>m.type==='transfer_counterpart');
         const statusBadge = matches.length
-          ? (isTransferCounterpart 
-              ? `<span class="badge blue">⇄ ${L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
+          ? (isTransferMatch
+              ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
               : (isExact 
                   ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
                   : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`))
@@ -13344,7 +13438,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       </div>
     </section>`;
   }
-  function draftText(text,source='text',inboxId=null,context=null){const detected=R.detectBankStatement?R.detectBankStatement(text):null;let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);if(!context&&detected){const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));if(m){a=m;captureAccount=m.id;}}if(!a)a=getAccount(captureAccount)||state.accounts[0];if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));const historical=context?context.historical:$('#capture-kind')?.value==='statement';let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:undefined,category:d.category||'Imported',affectBalance:!historical}));if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);drafts=parsed.map(d=>({...d,selected:!R.duplicates(state,d).length}));captureText=text;if(drafts.length){captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);}else{captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');}navigate('capture');}
+  function draftText(text,source='text',inboxId=null,context=null){const detected=R.detectBankStatement?R.detectBankStatement(text):null;let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);if(!context&&detected){const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));if(m){a=m;captureAccount=m.id;}}if(!a)a=getAccount(captureAccount)||state.accounts[0];if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));const historical=context?context.historical:$('#capture-kind')?.value==='statement';let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:undefined,category:d.category||'Imported',affectBalance:!historical}));if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);draftFilter='all';drafts=parsed.map(d=>({...d,selected:!R.duplicates(state,d).length}));captureText=text;if(drafts.length){captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);}else{captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');}navigate('capture');}
   async function fileData(selectedFile){
     const f=selectedFile||$('#capture-file')?.files?.[0]||quickAttachment;
     if(!f)throw Error(L('Pilih file maksimal 8 MB','Choose a file up to 8 MB'));
@@ -13848,10 +13942,15 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       if (!isNaN(idx) && drafts[idx]) {
         if (action === 'skip') {
           drafts[idx].selected = false;
+          delete drafts[idx].errors;
           toast(L('Baris dilewati (tidak akan disimpan ke jurnal).', 'Row skipped (will not be saved).'));
         } else if (action === 'force') {
           drafts[idx].selected = true;
           drafts[idx].duplicateReason = drafts[idx].duplicateReason || L('Transaksi terpisah yang sah dengan nominal sama', 'Valid separate transaction with same amount');
+          if (drafts[idx].errors) {
+            delete drafts[idx].errors.duplicateReason;
+            if (!Object.keys(drafts[idx].errors).length) delete drafts[idx].errors;
+          }
           toast(L('Baris ditandai untuk tetap disimpan.', 'Row marked to be saved.'));
         }
         render();
@@ -13870,7 +13969,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       }
       break;
     }
-    case 'capture-clear':drafts=[];stagedCaptureEntities={accounts:[],cards:[]};captureText='';captureStatus='';quickReply='';render();break;
+    case 'capture-clear':drafts=[];draftFilter='all';stagedCaptureEntities={accounts:[],cards:[]};captureText='';captureStatus='';quickReply='';render();break;
     case 'capture-select-clean':{
       drafts.forEach(d=>{d.selected=!R.duplicates(state,d).length;});
       render();
@@ -14239,6 +14338,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           aggregatedDrafts=R.pairTransferDrafts(aggregatedDrafts,state.accounts);
         }
         stagedCaptureEntities=nextStagedEntities;
+        draftFilter='all';
         drafts=aggregatedDrafts.map(d=>({...d,selected:!R.duplicates(state,d).length}));
         captureFiles=[];
         captureGdriveUrl='';
@@ -15206,6 +15306,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         if(drafts.length)throw Error(L('Simpan atau buang draft yang ada dahulu.','Save or discard existing drafts first.'));
         const account=recordingAccount&&getAccount(recordingAccount.id);if(!account||account.currency!==recordingAccount.currency)throw Error(L('Pilih akun melalui + lalu kirim ulang.','Choose a recording account through + and resend.'));
         const prepared=r.drafts.map(d=>{if(!['income','expense','transfer'].includes(d.kind)||!E.validDate(d.date)||d.currency!==account.currency)throw Error('Invalid AI draft currency, date or type');let targetId=undefined;if(d.kind==='transfer'){const targetAcc=state.accounts.find(a=>a.id!==account.id&&(a.name.toLowerCase().includes(String(d.targetAccount||'').toLowerCase())||String(d.targetAccount||'').toLowerCase().includes(a.name.toLowerCase())))||state.accounts.find(a=>a.id!==account.id);targetId=targetAcc?.id;}return {name:requireText(d.name),date:d.date,kind:d.kind,amount:positive(d.amount),currency:account.currency,accountId:account.id,targetId,category:d.kind==='transfer'?'Transfer':requireText(d.category||'Imported'),source:'ai-chat',affectBalance:file?recordingKind!=='statement':true,selected:false,duplicateReason:''};});
+        draftFilter='all';
         drafts=prepared.map(d=>({...d,selected:!R.duplicates(state,d).length}));
       }
       CHAT.append(state,'user',prompt||(file?L('Lampiran: ','Attachment: ')+file.name:''),cfg.provider,date());
@@ -15253,11 +15354,13 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         }
         let finalized=parsedRows;
         if(R.pairTransferDrafts&&finalized.length>1)finalized=R.pairTransferDrafts(finalized,state.accounts);
+        draftFilter='all';
         drafts=finalized.map(d=>({...d,selected:!R.duplicates(state,d).length}));
         quickReply=escape(L(`${drafts.length} draft siap dari multi-baris. Periksa di bawah, lalu tekan Simpan yang dipilih.`,`${drafts.length} drafts ready from multi-line text. Review below then Save selected.`));
         quickText='';messages.push({role:'user',text},{role:'assistant',text:quickReply,recordAction:true});
       }else{
         const d=R.quickRecord(text,acc,date(),state.accounts);
+        draftFilter='all';
         drafts=[{...d,source,category:d.category||'Imported',affectBalance:true,selected:!R.duplicates(state,d).length}];
         quickReply=escape(L('Draft siap. Periksa akun, nominal, dan tanggal di bawah, lalu tekan Simpan yang dipilih.','Draft ready. Review account, amount and date below, then press Save selected.'));quickText='';messages.push({role:'user',text},{role:'assistant',text:quickReply,recordAction:true});
       }
@@ -18212,7 +18315,6 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           </p>
         `;
       } else if (currentTab === 'pph21') {
-        const pphRes = F.calculatePph21Ter({ monthlyGross: pphGross, ptkpStatus: pphPtkp, monthlyPensionFee: pphPension });
         const ptkpOpts = Object.keys(F.PTKP_TABLE).map(k => `<option value="${k}" ${k === pphPtkp ? 'selected' : ''}>${k} · ${F.PTKP_TABLE[k].name} (${formatIdr(F.PTKP_TABLE[k].amount)}/th)</option>`).join('');
 
         tabBody = `
@@ -18232,82 +18334,10 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
                 <input type="number" id="tax-pph-pension-input" value="${pphPension}" min="0" step="10000" style="width:100%;font-size:13px;">
               </div>
             </div>
-
-            <div class="tax-calc-grid" style="margin-top:14px;">
-              <div class="tax-metric-box">
-                <span>${L('Kategori TER & Tarif Pemotongan', 'TER Category & Rate')}</span>
-                <b style="color:var(--accent,#34d399);">${pphRes.terCategory} · ${(pphRes.terRate * 100).toFixed(2)}%</b>
-                <small style="color:var(--muted);font-size:10px;">PP 58/2023 Pasal 2 ayat (1)</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Potongan PPh 21 / Bulan (Jan–Nov)', 'Monthly Withholding (Jan–Nov)')}</span>
-                <b style="color:#ef4444;">${formatIdr(pphRes.monthlyTaxWithholding)}</b>
-                <small style="color:var(--muted);font-size:10px;">Total Jan-Nov: ${formatIdr(pphRes.janToNovTotal)}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Take Home Pay Bersih / Bulan', 'Net Take-Home Pay / Month')}</span>
-                <b style="color:var(--ink);">${formatIdr(pphRes.takeHomePayMonthly)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Setelah pajak & iuran', 'After tax & fees')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Penyesuaian Pajak Masa Desember', 'December Tax Adjustment')}</span>
-                <b style="color:#f59e0b;">${formatIdr(pphRes.decemberTax)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Hitung ulang Pasal 17 UU HPP', 'Article 17 HPP Recalculation')}</small>
-              </div>
-            </div>
           </div>
-
-          <div class="tax-calc-card">
-            <b style="display:block;margin-bottom:10px;font-size:13px;">📊 ${L('Rincian Perhitungan Pajak Setahun (Pasal 17 UU HPP)', 'Annual Tax Calculation Breakdown (Article 17 UU HPP)')}</b>
-            <table class="tax-breakdown-table">
-              <tbody>
-                <tr>
-                  <td><b>${L('Penghasilan Bruto Setahun (12x Gaji)', 'Annual Gross Income (12x)')}</b></td>
-                  <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.annualGross)}</td>
-                </tr>
-                <tr>
-                  <td style="color:var(--muted);">${L('Biaya Jabatan (5% maks Rp 6.000.000 / tahun)', 'Occupational Fee (5% max Rp 6M/year)')}</td>
-                  <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualBiayaJabatan)}</td>
-                </tr>
-                ${pphRes.annualPensionFee > 0 ? `
-                <tr>
-                  <td style="color:var(--muted);">${L('Iuran Pensiun / BPJS Setahun', 'Annual Pension / BPJS')}</td>
-                  <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualPensionFee)}</td>
-                </tr>` : ''}
-                <tr>
-                  <td><b>${L('Penghasilan Neto Setahun', 'Annual Net Income')}</b></td>
-                  <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.netAnnualIncome)}</td>
-                </tr>
-                <tr>
-                  <td style="color:var(--muted);">${L('Penghasilan Tidak Kena Pajak (PTKP)', 'Tax-Free Income (PTKP)')} (${escape(pphRes.ptkpStatus)})</td>
-                  <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.ptkpAmount)}</td>
-                </tr>
-                <tr style="background:var(--bg-hover,#f8fafc);font-weight:700;">
-                  <td>${L('Penghasilan Kena Pajak (PKP)', 'Taxable Income (PKP)')}</td>
-                  <td style="text-align:right;color:var(--accent,#34d399);">${formatIdr(pphRes.pkp)}</td>
-                </tr>
-                <tr>
-                  <td><b>${L('Total PPh 21 Terutang Setahun (Pasal 17)', 'Total Annual Tax Due (Article 17)')}</b></td>
-                  <td style="text-align:right;font-weight:700;color:#ef4444;">${formatIdr(pphRes.annualTaxPasal17)}</td>
-                </tr>
-                <tr>
-                  <td style="color:var(--muted);">${L('Total Pemotongan Jan – Nov (11 Bulan TER)', 'Total Jan–Nov Withholding (11x TER)')}</td>
-                  <td style="text-align:right;">${formatIdr(pphRes.janToNovTotal)}</td>
-                </tr>
-                <tr style="background:rgba(245, 158, 11, 0.08);font-weight:700;">
-                  <td style="color:#b45309;">${L('Sisa PPh 21 Dipotong di Masa Desember', 'Remaining PPh 21 Withheld in December')}</td>
-                  <td style="text-align:right;color:#b45309;">${formatIdr(pphRes.decemberTax)}</td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="note" style="margin-top:10px;font-size:11px;color:var(--muted);line-height:1.5;">
-              ${L('💡 <b>Sistem TER 2024:</b> Mulai 1 Januari 2024, perusahaan memotong pajak bulan Januari–November memakai tabel TER (Tarif Efektif Rata-rata PP 58/2023) tanpa perlu menghitung biaya jabatan dan PTKP setiap bulan. Pada bulan Desember, perusahaan menghitung total pajak setahun memakai tarif progresif Pasal 17 UU HPP, lalu dikurangi pemotongan Jan–Nov.', '💡 <b>TER 2024 Mechanism:</b> Starting Jan 1, 2024, employers withhold taxes for Jan–Nov using TER brackets without monthly PTKP calculations. In December, employers reconcile annual taxes using progressive Article 17 rates less Jan–Nov withholdings.')}
-            </p>
-          </div>
+          <div id="tax-pph-results">${renderPphResults()}</div>
         `;
       } else if (currentTab === 'umkm') {
-        const umkmRes = F.calculateUmkmFinalTax({ annualGross: umkmGross, isCorporate: umkmCorporate });
-
         tabBody = `
           <div class="tax-calc-card">
             <b style="display:block;margin-bottom:12px;font-size:14px;">🏪 ${L('PPh Final UMKM 0,5% (PP 55 Tahun 2022)', 'UMKM Final Tax 0.5% (Govt Reg 55/2022)')}</b>
@@ -18324,29 +18354,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
                 </select>
               </div>
             </div>
-
-            <div class="tax-calc-grid" style="margin-top:14px;">
-              <div class="tax-metric-box">
-                <span>${L('Omzet Bebas Pajak (Fasilitas PP 55)', 'Tax-Free Turnover (PP 55)')}</span>
-                <b style="color:var(--accent,#34d399);">${formatIdr(umkmRes.exemptRevenue)}</b>
-                <small style="color:var(--muted);font-size:10px;">${umkmCorporate ? L('Tidak berlaku untuk Badan', 'Not applicable for Corp') : L('Bebas s.d. Rp 500 Juta', 'Exempt up to Rp 500M')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Omzet Kena Pajak', 'Taxable Turnover')}</span>
-                <b style="color:var(--ink);">${formatIdr(umkmRes.taxableRevenue)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Dasar pengenaan pajak', 'Tax base')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Total PPh Final Setahun (0,5%)', 'Annual Final Tax (0.5%)')}</span>
-                <b style="color:#ef4444;">${formatIdr(umkmRes.annualTax)}</b>
-                <small style="color:var(--muted);font-size:10px;">Tarif efektif: ${(umkmRes.effectiveRate * 100).toFixed(2)}%</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Estimasi Setoran per Bulan', 'Estimated Monthly Payment')}</span>
-                <b style="color:var(--ink);">${formatIdr(umkmRes.monthlyTax)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Disetor via e-Billing DJP', 'Paid via DJP e-Billing')}</small>
-              </div>
-            </div>
+            <div id="tax-umkm-results">${renderUmkmResults()}</div>
           </div>
 
           <div class="tax-calc-card">
@@ -18374,74 +18382,17 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           </div>
         `;
       } else if (currentTab === 'zakat') {
-        const zakatRes = F.calculateZakatMaal(state, { goldPricePerGram: zakatGoldPrice });
-
         tabBody = `
           <div class="tax-calc-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px;">
               <b style="font-size:14px;">🪙 ${L('Kalkulator Zakat Maal & Zakat Profesi (BAZNAS)', 'Zakat Maal & Income Calculator (BAZNAS)')}</b>
               <div style="display:flex;align-items:center;gap:8px;">
                 <label for="tax-zakat-gold-input" style="font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;">${L('Harga Emas / Gram:', 'Gold Price / Gram:')}</label>
                 <input type="number" id="tax-zakat-gold-input" value="${zakatGoldPrice}" min="100000" step="10000" style="width:130px;font-size:12px;font-weight:600;text-align:right;">
               </div>
             </div>
-
-            <div class="zakat-status-banner ${zakatRes.isMaalNisabMet ? 'wajib' : 'belum'}">
-              <div>
-                <b style="font-size:14px;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};display:block;">
-                  ${zakatRes.isMaalNisabMet ? '🟢 ' + L('Wajib Membayar Zakat Maal (Mencapai Nisab 85g Emas)', 'Zakat Maal Obligatory (Nisab Reached)') : '⚪ ' + L('Belum Wajib Zakat Maal (Harta Bersih di Bawah Nisab)', 'Zakat Maal Not Due Yet (Below Nisab)')}
-                </b>
-                <small style="color:var(--muted);font-size:11px;">
-                  ${L('Nisab 85g Emas', 'Nisab 85g Gold')}: <b>${formatIdr(zakatRes.nisabAnnual)}</b> · ${L('Harta Bersih Anda', 'Your Net Wealth')}: <b>${formatIdr(zakatRes.netZakatableWealth)}</b>
-                </small>
-              </div>
-              <div style="text-align:right;">
-                <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Maal Terutang (2,5%)', 'Zakat Maal Due (2.5%)')}</span>
-                <b style="font-size:20px;display:block;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatAmountIdr)}</b>
-              </div>
-            </div>
-
-            <div class="tax-calc-grid">
-              <div class="tax-metric-box">
-                <span>${L('Kas & Setara Kas (Tabungan/Giro)', 'Cash & Bank Balances')}</span>
-                <b>${formatIdr(zakatRes.cashAndEquivalents)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Terdeteksi dari akun likuid', 'Detected from liquid accounts')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Emas Batangan & Logam Mulia', 'Gold & Precious Metals')}</span>
-                <b>${formatIdr(zakatRes.goldAndPrecious)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Simpanan emas & koin', 'Gold holdings & bullion')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Investasi Pasar Modal (Saham/RD)', 'Market Securities (Stocks/Funds)')}</span>
-                <b>${formatIdr(zakatRes.investments)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Surat berharga likuid', 'Liquid investment assets')}</small>
-              </div>
-              <div class="tax-metric-box">
-                <span>${L('Utang Jatuh Tempo / Utang Lancar', 'Short-Term Liabilities')}</span>
-                <b style="color:#ef4444;">− ${formatIdr(zakatRes.shortTermLiabilities)}</b>
-                <small style="color:var(--muted);font-size:10px;">${L('Pengurang harta zakat', 'Zakat wealth deduction')}</small>
-              </div>
-            </div>
           </div>
-
-          <div class="tax-calc-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-              <div>
-                <b style="font-size:13px;display:block;">💼 ${L('Zakat Penghasilan / Profesi Bulanan', 'Monthly Income / Professional Zakat')}</b>
-                <small style="color:var(--muted);font-size:11px;">
-                  ${L('Nisab Bulanan (85g emas / 12)', 'Monthly Nisab (85g gold / 12)')}: <b>${formatIdr(zakatRes.nisabMonthly)}</b> · ${L('Pemasukan Bulanan', 'Monthly Income')}: <b>${formatIdr(zakatRes.monthlyIncome)}</b>
-                </small>
-              </div>
-              <div style="text-align:right;">
-                <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Profesi (2,5%)', 'Income Zakat (2.5%)')}</span>
-                <b style="font-size:18px;display:block;color:${zakatRes.isIncomeNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatProfesiMonthlyIdr)} / bln</b>
-              </div>
-            </div>
-            <p class="note" style="font-size:11px;color:var(--muted);line-height:1.5;">
-              ${L('💡 <b>Ketentuan Zakat BAZNAS:</b> Sesuai Keputusan Ketua BAZNAS, nishab zakat pendapatan/profesi setara dengan nilai 85 gram emas per tahun (atau 7,08 gram emas per bulan). Zakat dikeluarkan sebesar 2,5% dari penghasilan bruto atau neto sebelum kebutuhan pokok sekunder.', '💡 <b>BAZNAS Zakat Guidance:</b> By BAZNAS decree, the nisab for income zakat equals 85 grams of gold per year (or ~7.08 grams per month). Zakat rate is 2.5% of income once the nisab is met.')}
-            </p>
-          </div>
+          <div id="tax-zakat-results">${renderZakatResults()}</div>
 
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
             <button type="button" class="btn primary" id="tax-zakat-record-btn" style="display:flex;align-items:center;gap:6px;">
@@ -18478,6 +18429,182 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           </div>
         </div>
       `;
+    }
+
+    function renderPphResults() {
+      const pphRes = F.calculatePph21Ter({ monthlyGross: pphGross, ptkpStatus: pphPtkp, monthlyPensionFee: pphPension });
+      const isRefund = pphRes.decemberTax < 0;
+      const decDisplay = isRefund
+        ? `−${formatIdr(Math.abs(pphRes.decemberTax))} (${L('Lebih Potong', 'Refund')})`
+        : formatIdr(pphRes.decemberTax);
+      return `
+        <div class="tax-calc-card">
+          <div class="tax-calc-grid">
+            <div class="tax-metric-box">
+              <span>${L('Kategori TER & Tarif Pemotongan', 'TER Category & Rate')}</span>
+              <b style="color:var(--accent,#34d399);">${pphRes.terCategory} · ${(pphRes.terRate * 100).toFixed(2)}%</b>
+              <small style="color:var(--muted);font-size:10px;">PP 58/2023 Pasal 2 ayat (1)</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Potongan PPh 21 / Bulan (Jan–Nov)', 'Monthly Withholding (Jan–Nov)')}</span>
+              <b style="color:#ef4444;">${formatIdr(pphRes.monthlyTaxWithholding)}</b>
+              <small style="color:var(--muted);font-size:10px;">Total Jan-Nov: ${formatIdr(pphRes.janToNovTotal)}</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Take Home Pay Bersih / Bulan', 'Net Take-Home Pay / Month')}</span>
+              <b style="color:var(--ink);">${formatIdr(pphRes.takeHomePayMonthly)}</b>
+              <small style="color:var(--muted);font-size:10px;">${L('Setelah pajak & iuran', 'After tax & fees')}</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Penyesuaian Pajak Masa Desember', 'December Tax Adjustment')}</span>
+              <b style="color:${isRefund ? '#10b981' : '#f59e0b'};">${decDisplay}</b>
+              <small style="color:var(--muted);font-size:10px;">${isRefund ? L('Lebih Potong (dikembalikan pemberi kerja)', 'Overwithheld (employer refund)') : L('Hitung ulang Pasal 17 UU HPP', 'Article 17 HPP Recalculation')}</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="tax-calc-card">
+          <b style="display:block;margin-bottom:10px;font-size:13px;">📊 ${L('Rincian Perhitungan Pajak Setahun (Pasal 17 UU HPP)', 'Annual Tax Calculation Breakdown (Article 17 UU HPP)')}</b>
+          <table class="tax-breakdown-table">
+            <tbody>
+              <tr>
+                <td><b>${L('Penghasilan Bruto Setahun (12x Gaji)', 'Annual Gross Income (12x)')}</b></td>
+                <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.annualGross)}</td>
+              </tr>
+              <tr>
+                <td style="color:var(--muted);">${L('Biaya Jabatan (5% maks Rp 6.000.000 / tahun)', 'Occupational Fee (5% max Rp 6M/year)')}</td>
+                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualBiayaJabatan)}</td>
+              </tr>
+              ${pphRes.annualPensionFee > 0 ? `
+              <tr>
+                <td style="color:var(--muted);">${L('Iuran Pensiun / BPJS Setahun', 'Annual Pension / BPJS')}</td>
+                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualPensionFee)}</td>
+              </tr>` : ''}
+              <tr>
+                <td><b>${L('Penghasilan Neto Setahun', 'Annual Net Income')}</b></td>
+                <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.netAnnualIncome)}</td>
+              </tr>
+              <tr>
+                <td style="color:var(--muted);">${L('Penghasilan Tidak Kena Pajak (PTKP)', 'Tax-Free Income (PTKP)')} (${escape(pphRes.ptkpStatus)})</td>
+                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.ptkpAmount)}</td>
+              </tr>
+              <tr style="background:var(--bg-hover,#f8fafc);font-weight:700;">
+                <td>${L('Penghasilan Kena Pajak (PKP)', 'Taxable Income (PKP)')}</td>
+                <td style="text-align:right;color:var(--accent,#34d399);">${formatIdr(pphRes.pkp)}</td>
+              </tr>
+              <tr>
+                <td><b>${L('Total PPh 21 Terutang Setahun (Pasal 17)', 'Total Annual Tax Due (Article 17)')}</b></td>
+                <td style="text-align:right;font-weight:700;color:#ef4444;">${formatIdr(pphRes.annualTaxPasal17)}</td>
+              </tr>
+              <tr>
+                <td style="color:var(--muted);">${L('Total Pemotongan Jan – Nov (11 Bulan TER)', 'Total Jan–Nov Withholding (11x TER)')}</td>
+                <td style="text-align:right;">${formatIdr(pphRes.janToNovTotal)}</td>
+              </tr>
+              <tr style="background:${isRefund ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.08)'};font-weight:700;">
+                <td style="color:${isRefund ? '#047857' : '#b45309'};">${isRefund ? L('Lebih Potong PPh 21 Masa Desember (Restitusi)', 'December PPh 21 Overwithholding (Refund)') : L('Sisa PPh 21 Dipotong di Masa Desember', 'Remaining PPh 21 Withheld in December')}</td>
+                <td style="text-align:right;color:${isRefund ? '#047857' : '#b45309'};">${decDisplay}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="note" style="margin-top:10px;font-size:11px;color:var(--muted);line-height:1.5;">
+            ${L('💡 <b>Sistem TER 2024:</b> Mulai 1 Januari 2024, perusahaan memotong pajak bulan Januari–November memakai tabel TER (Tarif Efektif Rata-rata PP 58/2023) tanpa perlu menghitung biaya jabatan dan PTKP setiap bulan. Pada bulan Desember, perusahaan menghitung total pajak setahun memakai tarif progresif Pasal 17 UU HPP, lalu dikurangi pemotongan Jan–Nov.', '💡 <b>TER 2024 Mechanism:</b> Starting Jan 1, 2024, employers withhold taxes for Jan–Nov using TER brackets without monthly PTKP calculations. In December, employers reconcile annual taxes using progressive Article 17 rates less Jan–Nov withholdings.')}
+          </p>
+        </div>`;
+    }
+
+    function renderUmkmResults() {
+      const umkmRes = F.calculateUmkmFinalTax({ annualGross: umkmGross, isCorporate: umkmCorporate });
+      const ineligibleBanner = !umkmRes.isEligible ? `
+        <div class="tax-umkm-warning" style="background:rgba(239,68,68,0.12);border:1px solid var(--danger,#ef4444);border-radius:10px;padding:10px 14px;margin-top:12px;font-size:12px;color:var(--danger,#ef4444);">
+          ⚠️ <b>${L('Melebihi Batas Omzet UMKM (Rp 4,8 Miliar/tahun)', 'Exceeds UMKM Turnover Cap (Rp 4.8 Billion/year)')}:</b>
+          ${L('Sesuai PP 55/2022, wajib pajak dengan peredaran bruto di atas Rp 4,8 Miliar setahun tidak lagi memenuhi syarat skema PPh Final 0,5% dan wajib beralih ke pembukuan normal (tarif Pasal 17 / Pasal 31E) pada tahun pajak berikutnya.', 'Under PP 55/2022, taxpayers exceeding Rp 4.8 Billion annual gross turnover are ineligible for the 0.5% final tax scheme and must transition to standard bookkeeping (Article 17 / 31E).')}
+        </div>` : '';
+      return `
+        ${ineligibleBanner}
+        <div class="tax-calc-grid" style="margin-top:14px;">
+          <div class="tax-metric-box">
+            <span>${L('Omzet Bebas Pajak (Fasilitas PP 55)', 'Tax-Free Turnover (PP 55)')}</span>
+            <b style="color:var(--accent,#34d399);">${formatIdr(umkmRes.exemptRevenue)}</b>
+            <small style="color:var(--muted);font-size:10px;">${umkmCorporate ? L('Tidak berlaku untuk Badan', 'Not applicable for Corp') : L('Bebas s.d. Rp 500 Juta', 'Exempt up to Rp 500M')}</small>
+          </div>
+          <div class="tax-metric-box">
+            <span>${L('Omzet Kena Pajak', 'Taxable Turnover')}</span>
+            <b style="color:var(--ink);">${formatIdr(umkmRes.taxableRevenue)}</b>
+            <small style="color:var(--muted);font-size:10px;">${L('Dasar pengenaan pajak', 'Tax base')}</small>
+          </div>
+          <div class="tax-metric-box">
+            <span>${L('Total PPh Final Setahun (0,5%)', 'Annual Final Tax (0.5%)')}</span>
+            <b style="color:#ef4444;">${formatIdr(umkmRes.annualTax)}</b>
+            <small style="color:var(--muted);font-size:10px;">Tarif efektif: ${(umkmRes.effectiveRate * 100).toFixed(2)}%</small>
+          </div>
+          <div class="tax-metric-box">
+            <span>${L('Estimasi Setoran per Bulan', 'Estimated Monthly Payment')}</span>
+            <b style="color:var(--ink);">${formatIdr(umkmRes.monthlyTax)}</b>
+            <small style="color:var(--muted);font-size:10px;">${L('Disetor via e-Billing DJP', 'Paid via DJP e-Billing')}</small>
+          </div>
+        </div>`;
+    }
+
+    function renderZakatResults() {
+      const zakatRes = F.calculateZakatMaal(state, { goldPricePerGram: zakatGoldPrice });
+      return `
+        <div class="tax-calc-card">
+          <div class="zakat-status-banner ${zakatRes.isMaalNisabMet ? 'wajib' : 'belum'}">
+            <div>
+              <b style="font-size:14px;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};display:block;">
+                ${zakatRes.isMaalNisabMet ? '🟢 ' + L('Wajib Membayar Zakat Maal (Mencapai Nisab 85g Emas)', 'Zakat Maal Obligatory (Nisab Reached)') : '⚪ ' + L('Belum Wajib Zakat Maal (Harta Bersih di Bawah Nisab)', 'Zakat Maal Not Due Yet (Below Nisab)')}
+              </b>
+              <small style="color:var(--muted);font-size:11px;">
+                ${L('Nisab 85g Emas', 'Nisab 85g Gold')}: <b>${formatIdr(zakatRes.nisabAnnual)}</b> · ${L('Harta Bersih Anda', 'Your Net Wealth')}: <b>${formatIdr(zakatRes.netZakatableWealth)}</b>
+              </small>
+            </div>
+            <div style="text-align:right;">
+              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Maal Terutang (2,5%)', 'Zakat Maal Due (2.5%)')}</span>
+              <b style="font-size:20px;display:block;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatAmountIdr)}</b>
+            </div>
+          </div>
+
+          <div class="tax-calc-grid">
+            <div class="tax-metric-box">
+              <span>${L('Kas & Setara Kas (Tabungan/Giro)', 'Cash & Bank Balances')}</span>
+              <b>${formatIdr(zakatRes.cashAndEquivalents)}</b>
+              <small style="color:var(--muted);font-size:10px;">${L('Terdeteksi dari akun likuid', 'Detected from liquid accounts')}</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Emas Batangan & Logam Mulia', 'Gold & Precious Metals')}</span>
+              <b>${formatIdr(zakatRes.goldAndPrecious)}</b>
+              <small style="color:var(--muted);font-size:10px;">${L('Simpanan emas & koin', 'Gold holdings & bullion')}</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Investasi Pasar Modal (Saham/RD)', 'Market Securities (Stocks/Funds)')}</span>
+              <b>${formatIdr(zakatRes.investments)}</b>
+              <small style="color:var(--muted);font-size:10px;">${L('Surat berharga likuid', 'Liquid investment assets')}</small>
+            </div>
+            <div class="tax-metric-box">
+              <span>${L('Utang Jatuh Tempo / Utang Lancar', 'Short-Term Liabilities')}</span>
+              <b style="color:#ef4444;">− ${formatIdr(zakatRes.shortTermLiabilities)}</b>
+              <small style="color:var(--muted);font-size:10px;">${L('Pengurang harta zakat', 'Zakat wealth deduction')}</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="tax-calc-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <b style="font-size:13px;display:block;">💼 ${L('Zakat Penghasilan / Profesi Bulanan', 'Monthly Income / Professional Zakat')}</b>
+              <small style="color:var(--muted);font-size:11px;">
+                ${L('Nisab Bulanan (85g emas / 12)', 'Monthly Nisab (85g gold / 12)')}: <b>${formatIdr(zakatRes.nisabMonthly)}</b> · ${L('Pemasukan Bulanan', 'Monthly Income')}: <b>${formatIdr(zakatRes.monthlyIncome)}</b>
+              </small>
+            </div>
+            <div style="text-align:right;">
+              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Profesi (2,5%)', 'Income Zakat (2.5%)')}</span>
+              <b style="font-size:18px;display:block;color:${zakatRes.isIncomeNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatProfesiMonthlyIdr)} / bln</b>
+            </div>
+          </div>
+          <p class="note" style="font-size:11px;color:var(--muted);line-height:1.5;">
+            ${L('💡 <b>Ketentuan Zakat BAZNAS:</b> Sesuai Keputusan Ketua BAZNAS, nishab zakat pendapatan/profesi setara dengan nilai 85 gram emas per tahun (atau 7,08 gram emas per bulan). Zakat dikeluarkan sebesar 2,5% dari penghasilan bruto atau neto sebelum kebutuhan pokok sekunder.', '💡 <b>BAZNAS Zakat Guidance:</b> By BAZNAS decree, the nisab for income zakat equals 85 grams of gold per year (or ~7.08 grams per month). Zakat rate is 2.5% of income once the nisab is met.')}
+          </p>
+        </div>`;
     }
 
     function wireEvents() {
@@ -18522,43 +18649,46 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
 
       $('#tax-pph-gross-input')?.addEventListener('input', e => {
         pphGross = Math.max(0, Number(e.target.value) || 0);
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-pph-results');
+        if (slot) slot.innerHTML = renderPphResults();
       });
       $('#tax-pph-ptkp-select')?.addEventListener('change', e => {
         pphPtkp = e.target.value;
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-pph-results');
+        if (slot) slot.innerHTML = renderPphResults();
       });
       $('#tax-pph-pension-input')?.addEventListener('input', e => {
         pphPension = Math.max(0, Number(e.target.value) || 0);
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-pph-results');
+        if (slot) slot.innerHTML = renderPphResults();
       });
 
       $('#tax-umkm-gross-input')?.addEventListener('input', e => {
         umkmGross = Math.max(0, Number(e.target.value) || 0);
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-umkm-results');
+        if (slot) slot.innerHTML = renderUmkmResults();
       });
       $('#tax-umkm-entity-select')?.addEventListener('change', e => {
         umkmCorporate = e.target.value === 'badan';
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-umkm-results');
+        if (slot) slot.innerHTML = renderUmkmResults();
       });
 
       $('#tax-zakat-gold-input')?.addEventListener('input', e => {
         zakatGoldPrice = Math.max(1, Number(e.target.value) || 1450000);
-        modalEl.innerHTML = renderModalContent();
-        wireEvents();
+        const slot = $('#tax-zakat-results');
+        if (slot) slot.innerHTML = renderZakatResults();
       });
       $('#tax-zakat-record-btn')?.addEventListener('click', () => {
         const zakatRes = F.calculateZakatMaal(state, { goldPricePerGram: zakatGoldPrice });
         const dueAmount = zakatRes.zakatMaalDue > 0 ? zakatRes.zakatMaalDue : zakatRes.zakatIncomeDue;
+        const targetAcc = state.accounts[0];
+        const targetCur = targetAcc?.currency || state.currency || 'IDR';
+        const convertedCents = dueAmount > 0 ? E.convert(state, dueAmount * 100, 'IDR', targetCur) : null;
         closeModal();
         addTransaction('expense', {
           name: L('Pembayaran Zakat Maal (BAZNAS)', 'Zakat Maal Payment (BAZNAS)'),
-          amount: dueAmount > 0 ? dueAmount * 100 : 10000000,
+          amount: convertedCents,
           category: 'Charity',
           notes: L(`Nisab 85g Emas (Rp ${zakatGoldPrice.toLocaleString('id-ID')}/gr)`, `Nisab 85g Gold (Rp ${zakatGoldPrice.toLocaleString('id-ID')}/gr)`)
         });
@@ -19154,7 +19284,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           <div style="font-size:42px;margin-bottom:12px;">🛡️</div>
           <h2 style="font-size:20px;margin-bottom:8px;">${L('Mode Server VPS Hostinger Diperlukan', 'Hostinger VPS Server Mode Required')}</h2>
           <p style="max-width:540px;margin:0 auto 18px;color:var(--muted);line-height:1.7;">
-            ${L('Kontrol Panel Administrator memonitor pengguna terdaftar dan brankas finansial di database SQLite VPS Hostinger (187.77.134.249). Akses INVEYS melalui URL resmi untuk menggunakan panel ini.', 'The Administrator Control Panel monitors registered users and multi-tenant vaults on your Hostinger VPS SQLite database (187.77.134.249). Access INVEYS through your official domain to use this panel.')}
+            ${L('Kontrol Panel Administrator memonitor pengguna terdaftar dan brankas finansial di database SQLite VPS Anda. Akses INVEYS melalui URL resmi untuk menggunakan panel ini.', 'The Administrator Control Panel monitors registered users and multi-tenant vaults on your VPS SQLite database. Access INVEYS through your official domain to use this panel.')}
           </p>
           <div style="display:flex;gap:12px;justify-content:center;">
             <a href="https://www.inveys.io" class="btn primary" target="_blank" rel="noopener">🌐 Buka www.inveys.io</a>
@@ -19227,7 +19357,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     const tgChatId = tgInfo.chatId || '';
 
     const actions = `
-      <span class="vps-status-pill online" style="margin-right:8px;"><i></i> Hostinger Node 187.77.134.249</span>
+      <span class="vps-status-pill online" style="margin-right:8px;"><i></i> VPS Node ${escape(location.hostname||'')}</span>
       <button type="button" class="btn" data-action="admin-export-db" title="${L('Unduh Cadangan Database SQLite Langsung', 'Direct SQLite Database Backup')}">
         💾 ${L('Unduh Database (.sqlite)', 'Export Database (.sqlite)')}
       </button>
@@ -19462,7 +19592,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           <div class="admin-diag-grid">
             <div class="admin-diag-item">
               <small>${L('Node Server VPS', 'VPS Server Node')}</small>
-              <b>Hostinger VPS · IP: 187.77.134.249</b>
+              <b>VPS · ${escape(location.hostname||'')}</b>
             </div>
             <div class="admin-diag-item">
               <small>${L('Domain Terhubung', 'Connected Domain')}</small>
@@ -21024,7 +21154,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
   function refreshCharts(){
     if(page==='scenarios'){updateScenario();localize();return;}
     if(page==='montecarlo'){if(mcResult&&$('#mc-chart'))$('#mc-chart').innerHTML=mcChart();return;}
-    if(page==='stresstest'){if($('#stress-chart')){const r=F.runFinancialStressTest(viewState(),stressConfig||defaultStressConfig());$('#stress-chart').innerHTML=stressChart(r);}return;}
+    if(page==='stresstest'){if($('#stress-chart')){const r=lastStressResult||F.runFinancialStressTest(viewState(),stressConfig||defaultStressConfig());lastStressResult=r;$('#stress-chart').innerHTML=stressChart(r);}return;}
     const chart=$('.chart-container');if(!chart)return;
     const width=chart.clientWidth||660;
     if(page==='home'){const h=historyData();chart.innerHTML=lineChart(h.values,h.labels,{width});}
@@ -22157,7 +22287,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
   }
   function importFile(file){if(!file)return;handleBackupFile(file);}
   function searchModal(){openModal('Find your financial records',`<input class="input-search" id="global-search" style="max-width:none" placeholder="Accounts, goals, transactions…" aria-label="Search all records"><div id="global-results" class="search-results"></div>`);const results=()=>{const q=$('#global-search').value.toLowerCase();const items=[...state.accounts.map(a=>({name:a.name,type:'Account',page:'accounts'})),...(state.subscriptions||[]).map(s=>({name:s.name,type:L('Langganan','Subscription'),page:'calendar'})),...state.goals.map(g=>({name:g.name,type:'Goal',page:'goals'})),...state.debts.map(d=>({name:d.name,type:'Debt',page:'debt'})),...state.transactions.map(t=>({name:t.name,type:'Transaction',page:'transactions'})),...state.tasks.map(t=>({name:t.name,type:'Task',page:'household'}))].filter(x=>x.name.toLowerCase().includes(q)).slice(0,12);$('#global-results').innerHTML=items.map(i=>`<button class="search-result" data-page="${i.page}" data-close="true">${escape(i.name)}<small>${i.type}</small></button>`).join('')||'<div class="empty">No matching records.</div>';};$('#global-search').addEventListener('input',results);results();$('#global-search').focus();}
-  function act(action){const parts=action.split(':'),[name,id,extra]=parts;if(name==='tx-sort'){toggleTransactionSort(id);return;}if(name==='nav'){navigate(id);return;}if(name.startsWith('anomaly-')){anomalyAction(name,id,extra,parts[3]);return;}if(name==='dismiss-broadcast'){if(globalBroadcast&&globalBroadcast.updatedAt){sessionStorage.setItem('dismissed_broadcast_'+globalBroadcast.updatedAt,'1');}const bEl=$('#global-broadcast-banner');if(bEl){bEl.style.opacity='0';bEl.style.transform='translateY(-10px)';setTimeout(()=>bEl.remove(),250);}return;}if(name==='admin-panel'||name.startsWith('admin-')){adminAction(name,id,extra);return;}if(name==='api-keys'||name.startsWith('api-key-')){apiKeyAction(name,id,extra);return;}if(name.startsWith('ops-')){try{operationAction(name,id);}catch(e){toast(e.message);}return;}if(['card-image','card-image-remove'].includes(name)){cardImageAction(name,id);return;}if(name.startsWith('transaction-row-')||name==='transaction-delete'){transactionRowAction(name,id);return;}if(name.startsWith('plan-')||name==='landing-open'||name==='license-activate'){planAction(name,id);return;}if(name==='forecast-mc'&&planGate('montecarlo'))return;if(name==='forecast-save'&&selectedPlan()&&state.forecastPlan.scenarios.length>=P.catalog.find(p=>p.id===state.commercial.previewTier).scenarios){navigate('plans');toast(L('Batas skenario pratinjau tercapai','Preview scenario limit reached'));return;}if(['investment-import','investment-prices','investment-holding-new','investment-holding'].includes(name)&&planGate('investment'))return;if(['muse-ask','telegram-inbox','telegram-send'].includes(name)&&planGate('integrations'))return;if(name.startsWith('investment-')||name.startsWith('gold-')){investmentAction(name,id);return;}if(name.startsWith('vey-')||name.startsWith('invi-')){inviAction(name,id);return;}if(name.startsWith('quick-')){quickAction(name,id);return;}if(v4Names.has(name)){v4Action(name,id);return;}if(v3Names.has(name)){v3Action(name,id,extra);return;}if(name==='category-new-group'){editCategory(null,id);return;}if(extensionAction(name,id,extra))return;switch(name){
+  function act(action){const parts=action.split(':'),[name,id,extra]=parts;if(name==='tx-sort'){toggleTransactionSort(id);return;}if(name==='nav'){navigate(id);return;}if(name.startsWith('anomaly-')){anomalyAction(name,id,extra,parts[3],parts[4]);return;}if(name==='dismiss-broadcast'){if(globalBroadcast&&globalBroadcast.updatedAt){sessionStorage.setItem('dismissed_broadcast_'+globalBroadcast.updatedAt,'1');}const bEl=$('#global-broadcast-banner');if(bEl){bEl.style.opacity='0';bEl.style.transform='translateY(-10px)';setTimeout(()=>bEl.remove(),250);}return;}if(name==='admin-panel'||name.startsWith('admin-')){adminAction(name,id,extra);return;}if(name==='api-keys'||name.startsWith('api-key-')){apiKeyAction(name,id,extra);return;}if(name.startsWith('ops-')){try{operationAction(name,id);}catch(e){toast(e.message);}return;}if(['card-image','card-image-remove'].includes(name)){cardImageAction(name,id);return;}if(name.startsWith('transaction-row-')||name==='transaction-delete'){transactionRowAction(name,id);return;}if(name.startsWith('plan-')||name==='landing-open'||name==='license-activate'){planAction(name,id);return;}if(name==='forecast-mc'&&planGate('montecarlo'))return;if(name==='forecast-save'&&selectedPlan()&&state.forecastPlan.scenarios.length>=P.catalog.find(p=>p.id===state.commercial.previewTier).scenarios){navigate('plans');toast(L('Batas skenario pratinjau tercapai','Preview scenario limit reached'));return;}if(['investment-import','investment-prices','investment-holding-new','investment-holding'].includes(name)&&planGate('investment'))return;if(['muse-ask','telegram-inbox','telegram-send'].includes(name)&&planGate('integrations'))return;if(name.startsWith('investment-')||name.startsWith('gold-')){investmentAction(name,id);return;}if(name.startsWith('vey-')||name.startsWith('invi-')){inviAction(name,id);return;}if(name.startsWith('quick-')){quickAction(name,id);return;}if(v4Names.has(name)){v4Action(name,id);return;}if(v3Names.has(name)){v3Action(name,id,extra);return;}if(name==='category-new-group'){editCategory(null,id);return;}if(extensionAction(name,id,extra))return;switch(name){
     case 'tax-djp-modal':openDjpTaxModal(id);break;
     case 'open-tax-djp':openDjpTaxModal(null,null,'assets');break;
     case 'open-tax-pph21':openDjpTaxModal(null,null,'pph21');break;

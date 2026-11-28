@@ -37,6 +37,10 @@ class Backend(unittest.TestCase):
         if cookie_pair:h['Cookie']=cookie_pair
         if isinstance(body,dict) and body.get('csrf'):h['X-INVEYS-CSRF']=body['csrf']
         return h
+    def user_headers(self,email='member@inveys.io'):
+        st,h,res=self.request_full('/api/auth/register',{'email':email,'password':'Password123!'},{'Origin':'http://127.0.0.1:3000'})
+        self.assertEqual(st,200)
+        return self.session_headers(h,res)
     def raw_request(self,path,headers=None):
         h={'Host':'127.0.0.1:3000',**(headers or {})}
         req=urllib.request.Request(self.url+path,headers=h)
@@ -59,21 +63,27 @@ class Backend(unittest.TestCase):
         self.assertEqual(self.request('/api/status',headers={'Origin':'https://evil.example'})[0],403)
         self.assertEqual(self.request('/api/telegram/send',{'text':'hello','consent':True})[0],403)
     def test_inveys_domain_and_ip_allowed(self):
-        for h in ['inveys.io', 'www.inveys.io', '187.77.134.249', '187.77.134.249:3000']:
+        for h in ['inveys.io', 'www.inveys.io']:
             status, _ = self.request('/api/auth/status', headers={'Host': h})
             self.assertEqual(status, 200)
             status, _ = self.request('/api/auth/status', headers={'Host': h, 'Origin': f'https://{h}'})
             self.assertEqual(status, 200)
+        # Low #18: no hardcoded production IP is trusted by default; operators opt in via ALLOWED_HOSTS
+        self.assertEqual(self.request('/api/auth/status', headers={'Host': '187.77.134.249'})[0], 403)
+        with patch.object(s, 'ALLOWED_HOSTS', ['203.0.113.10']):
+            self.assertEqual(self.request('/api/auth/status', headers={'Host': '203.0.113.10:3000'})[0], 200)
     def test_status_no_credentials(self):
         with patch.dict(os.environ,{'MODEL_API_KEY':'secret-key','TELEGRAM_BOT_TOKEN':'secret-token','TELEGRAM_CHAT_ID':'123','NINEROUTER_API_KEY':'sk-test-key'}):
-            status,result=self.request('/api/status');self.assertEqual(status,200);self.assertTrue(result['muse']);self.assertTrue(result['ai']['9router']['enabled']);self.assertNotIn('secret',json.dumps(result));self.assertNotIn('sk-test-key',json.dumps(result))
+            with tempfile.TemporaryDirectory() as d,patch.object(s,'DB',Path(d)/'status.sqlite3'):
+                status,result=self.request('/api/status',headers=self.user_headers())
+            self.assertEqual(status,200);self.assertTrue(result['muse']);self.assertTrue(result['ai']['9router']['enabled']);self.assertNotIn('secret',json.dumps(result));self.assertNotIn('sk-test-key',json.dumps(result))
     def test_muse_requires_consent(self):
         headers={'Origin':'http://127.0.0.1:3000','X-INVEYS-CSRF':s.TOKEN}
         with patch.object(s,'muse') as mock:
             self.assertEqual(self.request('/api/muse',{'prompt':'test'},headers)[0],400);mock.assert_not_called()
     def test_provider_errors_do_not_expose_tokens(self):
-        with patch.object(s,'provider',side_effect=ValueError('secret-key')):
-            status,result=self.request('/api/fx');self.assertEqual(status,502);self.assertNotIn('secret',json.dumps(result))
+        with tempfile.TemporaryDirectory() as d,patch.object(s,'DB',Path(d)/'fx.sqlite3'),patch.object(s,'provider',side_effect=ValueError('secret-key')):
+            status,result=self.request('/api/fx',headers=self.user_headers());self.assertEqual(status,502);self.assertNotIn('secret',json.dumps(result))
             # Real provider wrapper always emits generic errors, route must do the same.
     def test_telegram_dedup_allowlist_and_durable_offset(self):
         with tempfile.TemporaryDirectory() as d,patch.object(s,'DB',Path(d)/'inbox.sqlite3'),patch.dict(os.environ,{'TELEGRAM_CHAT_ID':'123'}):
@@ -257,8 +267,13 @@ class Backend(unittest.TestCase):
                 self.assertIn('navigation', body)
 
     def test_vps_segments_and_1click_update(self):
-        # 1. GET /api/vps/segments
-        status, segs = self.request('/api/vps/segments')
+        # 1. GET /api/vps/segments is admin-only (Medium #14)
+        self.assertEqual(self.request('/api/vps/segments')[0], 401)
+        with tempfile.TemporaryDirectory() as d, patch.object(s, 'DB', Path(d) / 'vps_seg.sqlite3'):
+            st_setup, h_setup, res_setup = self.request_full('/api/auth/setup', {'password': 'AdminPassword123'}, {'Origin': 'http://127.0.0.1:3000'})
+            self.assertEqual(st_setup, 200)
+            status, segs = self.request('/api/vps/segments', headers=self.session_headers(h_setup, res_setup))
+            self.assertEqual(self.request('/api/vps/segments', headers=self.user_headers('plain@inveys.io'))[0], 403)
         self.assertEqual(status, 200)
         self.assertTrue(segs['ok'])
         self.assertEqual(len(segs['segments']), 4)
@@ -355,15 +370,51 @@ class Backend(unittest.TestCase):
             self.assertEqual(resp.headers.get('X-Frame-Options'), 'SAMEORIGIN')
             self.assertEqual(resp.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin')
             self.assertEqual(resp.headers.get('Permissions-Policy'), 'camera=(self), microphone=(self), geolocation=()')
+            csp = resp.headers.get('Content-Security-Policy') or ''
+            for directive in ("default-src 'self'", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'self'", "connect-src 'self' https://api.frankfurter.dev"):
+                self.assertIn(directive, csp)
             resp.read()
 
     def test_market_history_validation(self):
-        # Empty symbol rejected with 400
-        status, res = self.request('/api/market-history?symbol=')
-        self.assertEqual(status, 400)
-        # Invalid characters in symbol rejected with 400
-        status, res = self.request('/api/market-history?symbol=bad%20symbol;DROP')
-        self.assertEqual(status, 400)
+        # Medium #14: unauthenticated proxy use rejected
+        self.assertEqual(self.request('/api/market-history?symbol=AAPL')[0], 401)
+        self.assertEqual(self.request('/api/fx')[0], 401)
+        with tempfile.TemporaryDirectory() as d, patch.object(s, 'DB', Path(d) / 'mkt.sqlite3'):
+            hdr = self.user_headers()
+            # Empty symbol rejected with 400
+            status, res = self.request('/api/market-history?symbol=', headers=hdr)
+            self.assertEqual(status, 400)
+            # Invalid characters in symbol rejected with 400
+            status, res = self.request('/api/market-history?symbol=bad%20symbol;DROP', headers=hdr)
+            self.assertEqual(status, 400)
+            # Per-user rate limit returns 429 once the window is full
+            with patch.object(s, 'PROXY_LIMIT_PER_MIN', 2), patch.dict(s.PROXY_HITS, {}, clear=True):
+                codes = [self.request('/api/market-history?symbol=', headers=hdr)[0] for _ in range(3)]
+            self.assertEqual(codes, [400, 400, 429])
+
+    def test_security_medium14_15_low16_status_audio_telegram(self):
+        # Medium #14: unauthenticated /api/status exposes only login-screen fields
+        with tempfile.TemporaryDirectory() as d, patch.object(s, 'DB', Path(d) / 'st.sqlite3'), patch.dict(os.environ, {'MODEL_API_KEY': 'k'}):
+            status, res = self.request('/api/status')
+            self.assertEqual(status, 200)
+            self.assertEqual(set(res), {'csrf', 'version', 'setupRequired', 'authenticated', 'user'})
+            self.assertEqual(res['csrf'], '')
+            status, res = self.request('/api/status', headers=self.user_headers())
+            self.assertTrue(res['authenticated']); self.assertIn('ai', res); self.assertTrue(res['csrf'])
+        # Medium #15: only real audio containers reach ffmpeg, and only the file protocol
+        self.assertTrue(s.is_allowed_audio(b'RIFF\x00\x00\x00\x00WAVEfmt '))
+        self.assertTrue(s.is_allowed_audio(b'\x1a\x45\xdf\xa3' + b'\x00' * 8))
+        self.assertTrue(s.is_allowed_audio(b'OggS' + b'\x00' * 8))
+        self.assertTrue(s.is_allowed_audio(b'\x00\x00\x00\x20ftypM4A '))
+        self.assertFalse(s.is_allowed_audio(b'#EXTM3U\n#EXT-X-VERSION:3\nfile:///etc/passwd'))
+        self.assertFalse(s.is_allowed_audio(b'ffconcat version 1.0\nfile /etc/passwd'))
+        with patch.dict(os.environ, {'MODEL_API_KEY': 'k'}), patch.object(s.shutil, 'which', return_value='/usr/bin/ffmpeg'), patch.object(s.subprocess, 'run') as run:
+            self.assertRaises(ValueError, s.transcribe, base64.b64encode(b'#EXTM3U\nhttp://169.254.169.254/').decode())
+            run.assert_not_called()
+        # Low #16: Telegram tokens validated instead of interpolated raw into the API path
+        self.assertEqual(s.telegram_api_url('123456:' + 'A' * 35, 'sendMessage'), 'https://api.telegram.org/bot123456:' + 'A' * 35 + '/sendMessage')
+        for bad in ('123/../../evil', '123:abc?x=1', '', 'x' * 50):
+            self.assertRaises(ValueError, s.telegram_api_url, bad, 'getMe')
 
     def test_9router_ssrf_validation(self):
         self.assertRaises(ValueError, s.validate_router_base, 'http://169.254.169.254/latest/meta-data/v1')
