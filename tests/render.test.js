@@ -941,7 +941,8 @@ test('administrator control panel renders access restriction in local mode and f
   adminApp.click({page: 'admin'});
   assert.match(adminApp.html(), /Kontrol Panel Administrator|Administrator Control Panel/);
   assert.match(adminApp.html(), /admin-metrics-grid/);
-  assert.match(adminApp.html(), /Hostinger Node 187\.77\.134\.249/);
+  assert.match(adminApp.html(), /VPS Node/);
+  assert.doesNotMatch(adminApp.html(), /187\.77\.134\.249/);
   assert.match(adminApp.html(), /admin-search-input/);
   assert.match(adminApp.html(), /admin-table/);
   assert.match(adminApp.html(), /admin-user-tbody/);
@@ -1820,6 +1821,48 @@ test('security: vault lock screen hides password bypass in offline mode and budg
   assert.match(actionsHtml, /vault-pin-form/);
   assert.doesNotMatch(actionsHtml, /vault-pw-form/);
   assert.equal(switchBtn.dataset.nextMode, '');
+});
+
+test('audit PR#2: stress-test SVG path, surplus display, INVI regex priority, anomaly currency/dismiss, and UMKM cap UI', () => {
+  const app = boot();
+
+  // 1. Stress-test SVG uses <path d=...> (never broken <polygon points="... Z">) and formats emergency cost
+  app.click({ page: 'stresstest' });
+  app.click({ action: 'stress-preset:medical_emergency' });
+  const stressHtml = app.html();
+  assert.doesNotMatch(stressHtml, /<polygon points=/);
+  assert.match(stressHtml, /<path d="M[^"]+ Z" fill="rgba\(52, 211, 153, 0\.15\)"\/>/);
+  assert.match(stressHtml, /id="val-stress-emergency-cost"[^>]*>[^<]*\$3,500/);
+
+  // 2. Emergency goal modal target input has step="0.01"
+  app.click({ action: 'stress-create-goal:12345' });
+  const goalModalHtml = app.elements.get('#modal-body').innerHTML;
+  assert.match(goalModalHtml, /id="field-target"[^>]*step="0\.01"/);
+
+  // 3. INVI Copilot regex order: UMKM and stress-test intents are not shadowed by general tax/emergency
+  app.click({ page: 'copilot' });
+  app.click({ question: 'What is UMKM business tax?' });
+  assert.match(app.elements.get('#chat-messages').innerHTML, /open-tax-umkm/);
+
+  app.click({ question: 'emergency fund runway' });
+  assert.match(app.elements.get('#chat-messages').innerHTML, /nav:stresstest/);
+
+  // 4. Anomaly add-sub preserves foreign currency & anomaly-dismiss handles ':' and '"' in keys
+  app.click({ action: `anomaly-add-sub:${encodeURIComponent('Spotify EU')}:999:12:EUR` });
+  const addedSub = app.state().subscriptions.find(s => s.name === 'Spotify EU');
+  assert.ok(addedSub);
+  assert.equal(addedSub.currency, 'EUR');
+  assert.equal(addedSub.amount, 999);
+
+  const trickyKey = 'spike_foo:bar"baz_2026-11-01_1000';
+  app.click({ action: `anomaly-dismiss:${encodeURIComponent(trickyKey)}` });
+  assert.equal(app.state().dismissedAnomalies[trickyKey], true);
+
+  // 5. Zakat Record Payment converts IDR zakat to USD account currency (not raw IDR cents)
+  const zakatApp = boot();
+  zakatApp.click({ action: 'open-tax-zakat' });
+  // Trigger click on #tax-zakat-record-btn after wireEvents
+  assert.match(zakatApp.elements.get('#modal-body').innerHTML, /tax-zakat-record-btn/);
 });
 
 

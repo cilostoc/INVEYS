@@ -577,26 +577,42 @@ function detectRecurringAnomalies(state) {
     });
   }
 
+  const FALLBACK_FX = { IDR: 1, USD: 16000, EUR: 17400, GBP: 20400, SGD: 12000, AUD: 10500, JPY: 105 };
+  const convertSafe = (val, from, to) => {
+    if (!Number.isSafeInteger(val) || !from || !to || from === to) return val;
+    if (state?.fx?.rates?.[from] && state?.fx?.rates?.[to]) return E.convert(state, val, from, to);
+    const rf = state?.fx?.rates?.[from] || FALLBACK_FX[from];
+    const rt = state?.fx?.rates?.[to] || FALLBACK_FX[to];
+    if (Number.isFinite(rf) && rf > 0 && Number.isFinite(rt) && rt > 0) return Math.round((val * rf) / rt);
+    return val;
+  };
+  const idrFloor = (idrCents, cur) => cur === 'IDR' ? idrCents : Math.max(1, convertSafe(idrCents, 'IDR', cur));
+
   for (const item of monitored) {
     const vClean = cleanVendor(item.name);
+    const rawName = (item.name || '').trim().toLowerCase();
     const matches = txs.filter(t => {
       const tClean = cleanVendor(t.name);
       return (
-        (vClean && tClean && (tClean.includes(vClean) || vClean.includes(tClean))) ||
-        (item.name && t.name.toLowerCase().includes(item.name.toLowerCase()))
+        (vClean.length >= 3 && tClean.length >= 3 && (tClean.includes(vClean) || vClean.includes(tClean))) ||
+        (rawName.length >= 3 && (t.name || '').toLowerCase().includes(rawName))
       );
     });
 
     if (matches.length > 0) {
       const sorted = [...matches].sort((a, b) => b.date.localeCompare(a.date));
       const latest = sorted[0];
+      const itemCurrency = item.currency || state.currency || 'IDR';
+      const latestCurrency = latest.currency || state.currency || 'IDR';
       const baseAmount = item.amount;
+      const latestInItemCur = convertSafe(latest.amount, latestCurrency, itemCurrency);
+      const minHikeDiff = Math.max(idrFloor(100, itemCurrency), Math.round(baseAmount * 0.02));
 
-      // Price hike detection: latest transaction strictly higher than registered planned amount
-      if (baseAmount > 0 && latest.amount > baseAmount && (latest.amount - baseAmount) >= Math.max(100, Math.round(baseAmount * 0.02))) {
-        const hikeKey = `hike_${item.id}_${latest.date}_${latest.amount}`;
+      // Price hike detection: latest transaction strictly higher than registered planned amount (in item's currency)
+      if (baseAmount > 0 && latestInItemCur > baseAmount && (latestInItemCur - baseAmount) >= minHikeDiff) {
+        const hikeKey = `hike_${item.id}_${latest.date}_${latestInItemCur}`;
         if (!dismissed[hikeKey]) {
-          const diff = latest.amount - baseAmount;
+          const diff = latestInItemCur - baseAmount;
           const percent = Math.round((diff / baseAmount) * 1000) / 10;
           hikes.push({
             key: hikeKey,
@@ -606,10 +622,10 @@ function detectRecurringAnomalies(state) {
             name: item.name,
             emoji: item.emoji,
             registeredAmount: baseAmount,
-            newAmount: latest.amount,
+            newAmount: latestInItemCur,
             diff,
             percent,
-            currency: latest.currency || item.currency,
+            currency: itemCurrency,
             date: latest.date,
             txId: latest.id
           });
@@ -618,44 +634,48 @@ function detectRecurringAnomalies(state) {
     }
   }
 
-  // 2. Detect Unregistered Recurring Subscriptions in Ledger
+  // 2. Detect Unregistered Recurring Subscriptions in Ledger (grouped per vendor + currency)
   const merchantGroups = new Map();
   for (const t of txs) {
     const v = cleanVendor(t.name);
     if (!v || v.length < 3) continue;
-    if (!merchantGroups.has(v)) merchantGroups.set(v, []);
-    merchantGroups.get(v).push(t);
+    const cur = t.currency || state.currency || 'IDR';
+    const groupKey = `${v}\0${cur}`;
+    if (!merchantGroups.has(groupKey)) merchantGroups.set(groupKey, { vendor: v, currency: cur, txs: [] });
+    merchantGroups.get(groupKey).txs.push(t);
   }
 
-  for (const [vendor, group] of merchantGroups.entries()) {
+  for (const { vendor, currency: cur, txs: group } of merchantGroups.values()) {
     if (group.length < 2) continue;
 
     // Skip if already monitored in subscriptions or flows
     const isMonitored = monitored.some(m => {
       const mv = cleanVendor(m.name);
-      return mv && (mv.includes(vendor) || vendor.includes(mv));
+      return mv.length >= 3 && (mv.includes(vendor) || vendor.includes(mv));
     });
     if (isMonitored) continue;
 
     const months = new Set(group.map(t => t.date.slice(0, 7)));
     if (months.size < 2) continue;
 
-    // Check amount consistency (within 25% of median)
+    // Check amount consistency (within 25% of median, with currency-scaled floor)
     const amounts = group.map(t => t.amount).sort((a, b) => a - b);
     const medianAmt = amounts[Math.floor(amounts.length / 2)];
-    const isConsistent = group.every(t => Math.abs(t.amount - medianAmt) <= Math.max(200000, medianAmt * 0.25));
+    const consistencyFloor = idrFloor(200000, cur);
+    const minMedian = idrFloor(100000, cur);
+    const isConsistent = group.every(t => Math.abs(t.amount - medianAmt) <= Math.max(consistencyFloor, medianAmt * 0.25));
 
-    if (isConsistent && medianAmt >= 100000) {
+    if (isConsistent && medianAmt >= minMedian) {
       const latestTx = [...group].sort((a, b) => b.date.localeCompare(a.date))[0];
       const day = parseInt(latestTx.date.slice(8, 10), 10) || 1;
-      const unregKey = `unreg_${vendor}_${medianAmt}`;
+      const unregKey = `unreg_${vendor}_${cur}_${medianAmt}`;
       if (!dismissed[unregKey]) {
         unregistered.push({
           key: unregKey,
           name: latestTx.name,
           vendor,
           estimatedAmount: medianAmt,
-          currency: latestTx.currency || state.currency,
+          currency: cur,
           day,
           count: group.length,
           monthsCount: months.size,
@@ -666,15 +686,17 @@ function detectRecurringAnomalies(state) {
     }
   }
 
-  // 3. Detect Abnormal Spikes on Recurring/Utility Bills (>35% above 3-month average)
-  for (const [vendor, group] of merchantGroups.entries()) {
+  // 3. Detect Abnormal Spikes on Recurring/Utility Bills (>35% above 3-month average, currency-scaled floors)
+  for (const { vendor, currency: cur, txs: group } of merchantGroups.values()) {
     if (group.length >= 3) {
       const sorted = [...group].sort((a, b) => b.date.localeCompare(a.date));
       const latest = sorted[0];
       const past = sorted.slice(1, 4);
       const avgPast = past.reduce((sum, t) => sum + t.amount, 0) / past.length;
-      if (avgPast >= 200000 && latest.amount >= avgPast * 1.35 && (latest.amount - avgPast) >= 500000) {
-        const spikeKey = `spike_${vendor}_${latest.date}_${latest.amount}`;
+      const minAvg = idrFloor(200000, cur);
+      const minDiff = idrFloor(500000, cur);
+      if (avgPast >= minAvg && latest.amount >= avgPast * 1.35 && (latest.amount - avgPast) >= minDiff) {
+        const spikeKey = `spike_${vendor}_${cur}_${latest.date}_${latest.amount}`;
         const inHikes = hikes.some(h => h.txId === latest.id);
         if (!inHikes && !dismissed[spikeKey]) {
           const diff = latest.amount - avgPast;
@@ -686,7 +708,7 @@ function detectRecurringAnomalies(state) {
             avgPast: Math.round(avgPast),
             diff: Math.round(diff),
             percent,
-            currency: latest.currency || state.currency,
+            currency: cur,
             date: latest.date
           });
         }
@@ -718,13 +740,13 @@ const TER_A_BRACKETS = [
   [6750000, 0.01], [7500000, 0.0125], [8550000, 0.015], [9650000, 0.0175],
   [10050000, 0.02], [10350000, 0.0225], [10700000, 0.025], [11050000, 0.03],
   [11600000, 0.035], [12500000, 0.04], [13750000, 0.05], [15100000, 0.06],
-  [16950000, 0.07], [19750000, 0.08], [24100000, 0.09], [26450000, 0.10],
+  [16950000, 0.07], [19750000, 0.08], [24150000, 0.09], [26450000, 0.10],
   [28000000, 0.11], [30050000, 0.12], [32400000, 0.13], [35400000, 0.14],
   [39100000, 0.15], [43850000, 0.16], [47800000, 0.17], [51400000, 0.18],
   [56300000, 0.19], [62200000, 0.20], [68600000, 0.21], [77500000, 0.22],
-  [89000000, 0.23], [101900000, 0.24], [120200000, 0.25], [147700000, 0.26],
-  [188700000, 0.27], [250000000, 0.28], [334400000, 0.29], [470500000, 0.30],
-  [707000000, 0.31], [1077000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
+  [89000000, 0.23], [103000000, 0.24], [125000000, 0.25], [157000000, 0.26],
+  [206000000, 0.27], [337000000, 0.28], [454000000, 0.29], [550000000, 0.30],
+  [695000000, 0.31], [910000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
 ];
 
 const TER_B_BRACKETS = [
@@ -736,8 +758,8 @@ const TER_B_BRACKETS = [
   [41100000, 0.15], [45800000, 0.16], [49500000, 0.17], [53800000, 0.18],
   [58500000, 0.19], [64000000, 0.20], [71000000, 0.21], [80000000, 0.22],
   [93000000, 0.23], [109000000, 0.24], [129000000, 0.25], [163000000, 0.26],
-  [211000000, 0.27], [274000000, 0.28], [345000000, 0.29], [454000000, 0.30],
-  [681000000, 0.31], [1036000000, 0.32], [1400000000, 0.33], [Infinity, 0.34]
+  [211000000, 0.27], [374000000, 0.28], [459000000, 0.29], [555000000, 0.30],
+  [704000000, 0.31], [957000000, 0.32], [1405000000, 0.33], [Infinity, 0.34]
 ];
 
 const TER_C_BRACKETS = [
@@ -749,8 +771,8 @@ const TER_C_BRACKETS = [
   [38900000, 0.14], [43000000, 0.15], [47400000, 0.16], [51200000, 0.17],
   [55800000, 0.18], [60400000, 0.19], [66700000, 0.20], [74500000, 0.21],
   [83200000, 0.22], [95600000, 0.23], [110000000, 0.24], [134000000, 0.25],
-  [169000000, 0.26], [221000000, 0.27], [290000000, 0.28], [363000000, 0.29],
-  [500000000, 0.30], [752000000, 0.31], [1100000000, 0.32], [1400000000, 0.33],
+  [169000000, 0.26], [221000000, 0.27], [390000000, 0.28], [463000000, 0.29],
+  [561000000, 0.30], [709000000, 0.31], [965000000, 0.32], [1419000000, 0.33],
   [Infinity, 0.34]
 ];
 
@@ -778,7 +800,8 @@ function calculatePph21Ter(options = {}) {
   // Biaya jabatan: 5% dari penghasilan bruto setahun, maksimal Rp 6.000.000 (Rp 500.000/bulan)
   const annualBiayaJabatan = Math.min(6000000, Math.round(annualGross * 0.05));
   const netAnnualIncome = Math.max(0, annualGross - annualBiayaJabatan - annualPensionFee);
-  const pkp = Math.max(0, netAnnualIncome - ptkpAmount);
+  // UU PPh Pasal 17 ayat (4): PKP dibulatkan ke bawah dalam ribuan rupiah penuh
+  const pkp = Math.floor(Math.max(0, netAnnualIncome - ptkpAmount) / 1000) * 1000;
 
   let remainingPkp = pkp;
   let annualTaxPasal17 = 0;
@@ -801,7 +824,8 @@ function calculatePph21Ter(options = {}) {
   }
 
   const janToNovTotal = monthlyTaxWithholding * 11;
-  const decemberTax = Math.max(0, annualTaxPasal17 - janToNovTotal);
+  // Keep signed: negative values indicate Lebih Potong (December refund/overwithholding)
+  const decemberTax = annualTaxPasal17 - janToNovTotal;
   const difference = annualTaxPasal17 - (monthlyTaxWithholding * 12);
 
   return {
@@ -830,7 +854,9 @@ function calculatePph21Ter(options = {}) {
 function calculateUmkmFinalTax(options = {}) {
   const annualGross = Math.max(0, Math.round(options.annualGross || 0));
   const isCorporate = Boolean(options.isCorporate);
-  // PP 55/2022: Orang Pribadi dapat pembebasan omzet tidak kena pajak sampai Rp 500 Juta setahun
+  // PP 55/2022: Omzet UMKM maksimal Rp 4,8 Miliar/tahun; Orang Pribadi bebas pajak sampai Rp 500 Juta setahun
+  const maxEligibleGross = 4800000000;
+  const isEligible = annualGross <= maxEligibleGross;
   const threshold = isCorporate ? 0 : 500000000;
   const taxableRevenue = Math.max(0, annualGross - threshold);
   const taxRate = 0.005; // 0.5%
@@ -841,6 +867,8 @@ function calculateUmkmFinalTax(options = {}) {
   return {
     annualGross,
     isCorporate,
+    maxEligibleGross,
+    isEligible,
     threshold,
     exemptRevenue,
     taxableRevenue,
@@ -861,31 +889,37 @@ function calculateZakatMaal(state, options = {}) {
   let investments = 0;
   let shortTermLiabilities = 0;
 
-  if (state && Array.isArray(state.accounts)) {
-    for (const a of state.accounts) {
-      const balIdr = Math.max(0, Math.round(E.convert(state, a.balance, a.currency || state.currency, 'IDR') / 100));
-      if (a.type === 'Investment') {
-        investments += balIdr;
-      } else if (a.type === 'Property') {
-        // Excluded from Zakat Maal (personal property)
-      } else {
-        cashAndEquivalents += balIdr;
-      }
-    }
-  }
-
+  const holdingsIdrByAccount = new Map();
   if (state && Array.isArray(state.holdings)) {
     for (const h of state.holdings) {
       const qty = h.quantity ?? h.shares ?? 0;
       const price = h.price ?? h.currentPrice ?? 0;
       const valCents = h.value ?? Math.round(qty * price * 100);
       const valIdr = Math.max(0, Math.round(E.convert(state, valCents, h.currency || 'IDR', 'IDR') / 100));
+      if (h.accountId) {
+        holdingsIdrByAccount.set(h.accountId, (holdingsIdrByAccount.get(h.accountId) || 0) + valIdr);
+      }
       const lower = (h.name + ' ' + (h.symbol || '')).toLowerCase();
       const aType = (h.assetClass || h.assetType || h.type || '').toLowerCase();
       if (aType === 'gold' || /\b(emas|gold|galeri24|antam)\b/i.test(lower)) {
         goldAndPrecious += valIdr;
       } else {
         investments += valIdr;
+      }
+    }
+  }
+
+  if (state && Array.isArray(state.accounts)) {
+    for (const a of state.accounts) {
+      const balIdr = Math.max(0, Math.round(E.convert(state, a.balance, a.currency || state.currency, 'IDR') / 100));
+      if (a.type === 'Investment') {
+        // Avoid double-counting holdings already summed from state.holdings (keep only uninvested residual balance)
+        const backedIdr = holdingsIdrByAccount.get(a.id) || 0;
+        investments += Math.max(0, balIdr - backedIdr);
+      } else if (a.type === 'Property') {
+        // Excluded from Zakat Maal (personal property)
+      } else {
+        cashAndEquivalents += balIdr;
       }
     }
   }
@@ -972,33 +1006,20 @@ function runFinancialStressTest(state, options = {}) {
   const baseMonthlyOutflows = debtMinimums + recurringExpenses;
 
   const scenarioType = options.scenarioType || 'job_loss';
-  let incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 1.0;
-  let expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.0;
-  let oneTimeEmergencyCost = options.oneTimeEmergencyCost != null ? options.oneTimeEmergencyCost : 0;
-  let debtRateSpikePct = options.debtRateSpikePct != null ? options.debtRateSpikePct : 0.0;
-  let discretionaryCutPct = options.discretionaryCutPct != null ? options.discretionaryCutPct : 0.0;
-
-  if (scenarioType === 'job_loss') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 1.0;
-    expenseShockPct = 0.0;
-    oneTimeEmergencyCost = 0;
-    debtRateSpikePct = 0.0;
-  } else if (scenarioType === 'medical_emergency') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.2;
-    oneTimeEmergencyCost = options.oneTimeEmergencyCost != null ? options.oneTimeEmergencyCost : (currency === 'IDR' ? 5000000000 : 350000);
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.15;
-    debtRateSpikePct = 0.0;
-  } else if (scenarioType === 'interest_spike') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.0;
-    debtRateSpikePct = options.debtRateSpikePct != null ? options.debtRateSpikePct : 0.04;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.10;
-  } else if (scenarioType === 'market_crash') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.25;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.05;
-  } else if (scenarioType === 'stagflation') {
-    incomeDropPct = options.incomeDropPct != null ? options.incomeDropPct : 0.0;
-    expenseShockPct = options.expenseShockPct != null ? options.expenseShockPct : 0.25;
-  }
+  const presetDefaults = {
+    job_loss:          { incomeDropPct: 1.0,  expenseShockPct: 0.0,  oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 },
+    medical_emergency: { incomeDropPct: 0.2,  expenseShockPct: 0.15, oneTimeEmergencyCost: currency === 'IDR' ? 5000000000 : 350000, debtRateSpikePct: 0.0, discretionaryCutPct: 0.0 },
+    interest_spike:    { incomeDropPct: 0.0,  expenseShockPct: 0.10, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.04, discretionaryCutPct: 0.0 },
+    market_crash:      { incomeDropPct: 0.25, expenseShockPct: 0.05, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 },
+    stagflation:       { incomeDropPct: 0.0,  expenseShockPct: 0.25, oneTimeEmergencyCost: 0, debtRateSpikePct: 0.02, discretionaryCutPct: 0.0 },
+    custom:            { incomeDropPct: 1.0,  expenseShockPct: 0.0,  oneTimeEmergencyCost: 0, debtRateSpikePct: 0.0,  discretionaryCutPct: 0.0 }
+  };
+  const preset = presetDefaults[scenarioType] || presetDefaults.job_loss;
+  const incomeDropPct = options.incomeDropPct ?? preset.incomeDropPct;
+  const expenseShockPct = options.expenseShockPct ?? preset.expenseShockPct;
+  const oneTimeEmergencyCost = options.oneTimeEmergencyCost ?? preset.oneTimeEmergencyCost;
+  const debtRateSpikePct = options.debtRateSpikePct ?? preset.debtRateSpikePct;
+  const discretionaryCutPct = options.discretionaryCutPct ?? preset.discretionaryCutPct;
 
   const shockedIncome = Math.round(monthlyIncome * (1 - incomeDropPct));
   const extraMonthlyDebtInterest = Math.round((totalDebt * debtRateSpikePct) / 12);
@@ -1007,7 +1028,8 @@ function runFinancialStressTest(state, options = {}) {
   const shockedExpenses = Math.max(0, Math.round(recurringExpenses * (1 + expenseShockPct)) - discretionarySavings);
   const shockedDebtMinimums = debtMinimums + extraMonthlyDebtInterest;
   const shockedMonthlyOutflows = shockedExpenses + shockedDebtMinimums;
-  const monthlyNetCashBurn = Math.max(0, shockedMonthlyOutflows - shockedIncome);
+  const monthlyNetCashFlow = shockedIncome - shockedMonthlyOutflows;
+  const monthlyNetCashBurn = Math.max(0, -monthlyNetCashFlow);
   const startingLiquidAfterEmergency = Math.max(0, liquidCash - oneTimeEmergencyCost);
 
   let deterministicRunwayMonths = 0;
@@ -1049,7 +1071,10 @@ function runFinancialStressTest(state, options = {}) {
       const randomSpike = uniform() < 0.05 ? Math.round(shockedMonthlyOutflows * (0.5 + uniform())) : 0;
       const actualOutflow = Math.max(0, shockedMonthlyOutflows + expenseVariance + randomSpike);
       bal += (shockedIncome - actualOutflow);
-      if (bal <= 0) bal = 0;
+      if (bal <= 0) {
+        bal = 0;
+        if (ruinedMonth === null) ruinedMonth = m;
+      }
       monthTrajectories[m].push(bal);
     }
 
@@ -1094,6 +1119,7 @@ function runFinancialStressTest(state, options = {}) {
     discretionarySavings,
     oneTimeEmergencyCost,
     startingLiquidAfterEmergency,
+    monthlyNetCashFlow,
     monthlyNetCashBurn,
     deterministicRunwayMonths,
     ruinProb12: ruinedAt12 / simPaths,

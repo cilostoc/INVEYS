@@ -149,7 +149,7 @@ if [ "$HEALTHY" = true ]; then
     if [ "$DEPLOY_MODE" == "prod" ] || [ "$DEPLOY_MODE" == "production" ]; then
         echo -e "Aplikasi dapat diakses dengan aman di:"
         echo -e "  1. Domain Resmi : ${CYAN}https://${DOMAIN:-inveys.io}${NC}"
-        echo -e "  2. VPS Direct IP: ${CYAN}https://${SERVER_IP:-187.77.134.249}:3000${NC}"
+        echo -e "  2. VPS Direct IP: ${CYAN}https://${SERVER_IP:-<IP-VPS-ANDA>}:3000${NC}"
     elif [ "$DEPLOY_MODE" == "traefik" ]; then
         echo -e "Aplikasi dapat diakses dengan aman di:"
         echo -e "  1. Domain Resmi : ${CYAN}https://${DOMAIN:-inveys.io}${NC} atau ${CYAN}https://www.${DOMAIN:-inveys.io}${NC}"

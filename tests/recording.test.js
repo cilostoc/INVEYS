@@ -179,6 +179,13 @@ test('quick transfer parses natural language transfers between accounts',()=>{
  assert.throws(()=>R.quickRecord('Transfer 200rb dari BCA ke BCA',accounts[0],'2026-10-24',accounts),/berbeda/);
 });
 
+test('quick transfer escapes regex metacharacters in account names',()=>{
+ const accounts=[{id:'a1',name:'BCA (Tabungan)',currency:'IDR'},{id:'a2',name:'Dana+ [E-Wallet]',currency:'IDR'},{id:'a3',name:'Jago*',currency:'IDR'}];
+ const t=R.quickRecord('Transfer 100rb dari bca ke jago*',accounts[1],'2026-10-24',accounts);
+ assert.equal(t.kind,'transfer');assert.equal(t.accountId,'a1');
+ assert.doesNotThrow(()=>{try{R.quickRecord('Transfer 50rb ke dana+',accounts[0],'2026-10-24',accounts);}catch(e){if(e instanceof SyntaxError)throw e;}});
+});
+
 test('duplicate detection catches inter-account transfer counterparts and prevents double counting',()=>{
  const accounts=[
   {id:'a1',name:'BCA',currency:'IDR'},
@@ -425,6 +432,31 @@ test('diffReconciliation categorizes exact matches, potential duplicates, transf
   assert.equal(diff.items[2].status, 'transfer_counterpart');
   assert.equal(diff.items[3].status, 'new');
   assert.equal(diff.items[4].status, 'new');
+});
+
+test('audit PR#2: diffReconciliation converts multi-currency drafts into state.currency', () => {
+  const state = {
+    currency: 'USD',
+    fx: { base: 'IDR', rates: { IDR: 1, USD: 16000 } },
+    accounts: [
+      { id: 'acc-idr', name: 'BCA IDR', currency: 'IDR' },
+      { id: 'acc-usd', name: 'US Checking', currency: 'USD' }
+    ],
+    transactions: []
+  };
+  const drafts = [
+    // Rp 1,600,000 (160000000 IDR minor units) = $100.00 (10000 USD cents)
+    { id: 'd1', name: 'Gaji IDR', date: '2026-10-26', accountId: 'acc-idr', currency: 'IDR', amount: 160000000, kind: 'income' },
+    // Rp 800,000 (80000000 IDR minor units) = $50.00 (5000 USD cents)
+    { id: 'd2', name: 'Belanja IDR', date: '2026-10-26', accountId: 'acc-idr', currency: 'IDR', amount: 80000000, kind: 'expense' },
+    // $25.00 (2500 USD cents)
+    { id: 'd3', name: 'Coffee USD', date: '2026-10-26', accountId: 'acc-usd', currency: 'USD', amount: 2500, kind: 'expense' }
+  ];
+  const diff = R.diffReconciliation(state, drafts, 'acc-idr');
+  assert.equal(diff.currency, 'USD');
+  assert.equal(diff.newIncomeSum, 10000);
+  assert.equal(diff.newExpenseSum, 7500);
+  assert.equal(diff.netNewChange, 2500);
 });
 
 

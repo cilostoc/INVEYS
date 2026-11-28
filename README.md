@@ -92,12 +92,12 @@ Isi berkas `.env` dengan konfigurasi Anda (kunci API bersifat opsional dan dapat
 ```env
 # Domain & Keamanan Jaringan
 DOMAIN=inveys.io
-ALLOWED_HOSTS=inveys.io,www.inveys.io,187.77.134.249,127.0.0.1,localhost
+ALLOWED_HOSTS=inveys.io,www.inveys.io,127.0.0.1,localhost
 
 # AI Gateway (9Router / Gemini / OpenAI) - Masukkan API Key Anda jika ada
 NINEROUTER_API_KEY=
 NINEROUTER_MODEL=ag/gemini-3.8-flash
-NINEROUTER_BASE_URL=https://9router-uef5.srv2048942.hstgr.cloud/v1
+NINEROUTER_BASE_URL=https://9router.example.com/v1
 
 # Opsional: Bot Notifikasi Telegram
 TELEGRAM_BOT_TOKEN=

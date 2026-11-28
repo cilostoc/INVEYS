@@ -1,7 +1,8 @@
 # ==============================================================================
 # Caddy Reverse Proxy Configuration for INVEYS
-# 1. inveys.io & www.inveys.io: Automatic Let's Encrypt TLS (Port 80/443)
-# 2. https://187.77.134.249:3000: Direct IP HTTPS via internal TLS (Port 3000)
+# inveys.io & www.inveys.io: Automatic Let's Encrypt TLS (Port 80/443)
+# The former direct-IP `:3000` listener with a self-signed (`tls internal`)
+# certificate was removed: always reach INVEYS through the TLS domain.
 # ==============================================================================
 
 # Public Domain (inveys.io and www.inveys.io)
@@ -15,29 +16,10 @@ inveys.io, www.inveys.io {
         X-Frame-Options "SAMEORIGIN"
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://api.frankfurter.dev; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     }
 
     # Reverse proxy to INVEYS app container
-    reverse_proxy inveys:3000 {
-        header_up Host {host}
-        header_up X-Real-IP {remote_host}
-        header_up X-Forwarded-For {remote_host}
-        header_up X-Forwarded-Proto {scheme}
-    }
-}
-
-# Direct IP Access over HTTPS on Port 3000
-https://187.77.134.249:3000 {
-    tls internal
-    encode gzip zstd
-
-    header {
-        X-Content-Type-Options "nosniff"
-        X-Frame-Options "SAMEORIGIN"
-        Referrer-Policy "strict-origin-when-cross-origin"
-        Permissions-Policy "camera=(self), microphone=(self), geolocation=()"
-    }
-
     reverse_proxy inveys:3000 {
         header_up Host {host}
         header_up X-Real-IP {remote_host}

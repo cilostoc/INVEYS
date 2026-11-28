@@ -133,7 +133,7 @@ Aplikasi kini dapat diakses dengan protokol terenkripsi di `https://keuangan.dom
 ### Opsi C: Mode Traefik Reverse Proxy (Jika VPS Sudah Memiliki Traefik)
 Gunakan opsi ini jika di VPS Anda sudah berjalan **Traefik** (mengelola port 80 & 443). Anda **tidak boleh** menjalankan Caddy agar tidak terjadi tabrakan port (*port collision*).
 
-1. Pastikan DNS `A Record` untuk `inveys.io` dan `www.inveys.io` sudah mengarah ke IP publik VPS Anda (`187.77.134.249`).
+1. Pastikan DNS `A Record` untuk `inveys.io` dan `www.inveys.io` sudah mengarah ke IP publik VPS Anda.
 2. Jalankan deployment otomatis untuk Traefik:
    ```bash
    ./scripts/deploy-docker.sh traefik

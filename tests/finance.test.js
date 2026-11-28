@@ -447,6 +447,127 @@ test('runFinancialStressTest simulates job loss, medical emergencies, rate spike
   assert.ok(spikeRes.shockedMonthlyOutflows > 1000000000);
 });
 
+test('audit PR#2: detectRecurringAnomalies handles multi-currency, USD thresholds, and short vendor names', () => {
+  const s = {
+    currency: 'USD',
+    fx: { base: 'IDR', rates: { IDR: 1, USD: 16000 } },
+    subscriptions: [
+      { id: 'sub-nf', name: 'Netflix', amount: 1599, currency: 'USD', day: 15, cadence: 'monthly' },
+      { id: 'sub-ab', name: 'Ab', amount: 1000, currency: 'USD', day: 1, cadence: 'monthly' }
+    ],
+    flows: [],
+    transactions: [
+      // IDR expense Rp 186,000 (~$11.63) vs USD $15.99 subscription must NOT trigger bogus hike
+      { id: 'tx-idr', name: 'Netflix.com', date: '2026-11-15', amount: 18600000, currency: 'IDR', kind: 'expense' },
+      // 2-char vendor name must NOT false-match unrelated expense
+      { id: 'tx-short', name: 'Cable', date: '2026-11-02', amount: 5000, currency: 'USD', kind: 'expense' },
+      // USD $11.99 recurring unregistered subscription
+      { id: 'tx-sp1', name: 'Spotify Premium', date: '2026-09-10', amount: 1199, currency: 'USD', kind: 'expense' },
+      { id: 'tx-sp2', name: 'Spotify Premium', date: '2026-10-10', amount: 1199, currency: 'USD', kind: 'expense' },
+      // USD utility spike $100 -> $300
+      { id: 'tx-u1', name: 'City Power Utility', date: '2026-08-05', amount: 10000, currency: 'USD', kind: 'expense' },
+      { id: 'tx-u2', name: 'City Power Utility', date: '2026-09-05', amount: 10000, currency: 'USD', kind: 'expense' },
+      { id: 'tx-u3', name: 'City Power Utility', date: '2026-10-05', amount: 10000, currency: 'USD', kind: 'expense' },
+      { id: 'tx-u4', name: 'City Power Utility', date: '2026-11-05', amount: 30000, currency: 'USD', kind: 'expense' }
+    ]
+  };
+  const res = F.detectRecurringAnomalies(s);
+  assert.equal(res.hikes.length, 0);
+  assert.equal(res.unregistered.length, 1);
+  assert.equal(res.unregistered[0].vendor, 'spotify premium');
+  assert.equal(res.unregistered[0].currency, 'USD');
+  assert.equal(res.unregistered[0].estimatedAmount, 1199);
+  assert.equal(res.spikes.length, 1);
+  assert.equal(res.spikes[0].currency, 'USD');
+  assert.equal(res.spikes[0].percent, 200);
+});
+
+test('audit PR#2: calculateZakatMaal does not double-count holdings linked to Investment accounts', () => {
+  const s = {
+    currency: 'IDR',
+    fx: { base: 'IDR', rates: { IDR: 1, USD: 16000 } },
+    accounts: [
+      { id: 'acc-gold-pegadaian', name: 'Tabungan Emas Pegadaian', type: 'Investment', balance: 10000000000, currency: 'IDR' }
+    ],
+    holdings: [
+      { id: 'h-gold-galeri24', accountId: 'acc-gold-pegadaian', name: 'Emas Galeri24 50g', assetClass: 'gold', quantity: 50, price: 2000000, currency: 'IDR' }
+    ],
+    debts: [],
+    flows: []
+  };
+  const res = F.calculateZakatMaal(s, { goldPricePerGram: 1450000 });
+  assert.equal(res.goldAndPrecious, 100000000);
+  assert.equal(res.investments, 0);
+  assert.equal(res.totalAssets, 100000000);
+  assert.equal(res.isMaalNisabMet, false);
+  assert.equal(res.zakatMaalDue, 0);
+});
+
+test('audit PR#2: PPh 21 TER matches PP 58/2023 boundaries, floors PKP to Rp 1,000, and keeps signed December refund', () => {
+  // TER_A boundaries
+  assert.equal(F.calculatePph21Ter({ monthlyGross: 24150000, ptkpStatus: 'TK/0' }).terRate, 0.09);
+  assert.equal(F.calculatePph21Ter({ monthlyGross: 1000000000, ptkpStatus: 'TK/0' }).terRate, 0.33);
+  // TER_B and TER_C high tiers
+  assert.equal(F.calculatePph21Ter({ monthlyGross: 1000000000, ptkpStatus: 'K/1' }).terRate, 0.33);
+  assert.equal(F.calculatePph21Ter({ monthlyGross: 1419000000, ptkpStatus: 'K/3' }).terRate, 0.33);
+  assert.equal(F.calculatePph21Ter({ monthlyGross: 1420000000, ptkpStatus: 'K/3' }).terRate, 0.34);
+
+  // PKP floored to Rp 1,000 (UU PPh Pasal 17 ayat 4) & negative December Lebih Potong
+  const refundCase = F.calculatePph21Ter({ monthlyGross: 5450000, ptkpStatus: 'K/0', monthlyPensionFee: 163500 });
+  assert.equal(refundCase.pkp % 1000, 0);
+  assert.ok(refundCase.decemberTax < 0, `Expected negative decemberTax (Lebih Potong), got ${refundCase.decemberTax}`);
+
+  // UMKM Rp 4.8B eligibility cap (PP 55/2022)
+  assert.equal(F.calculateUmkmFinalTax({ annualGross: 4800000000, isCorporate: false }).isEligible, true);
+  assert.equal(F.calculateUmkmFinalTax({ annualGross: 4800000001, isCorporate: false }).isEligible, false);
+});
+
+test('audit PR#2: runFinancialStressTest fixes ruin month off-by-one, preserves caller overrides, and reports signed surplus', () => {
+  // 11.5-month runway ($1,150 liquid, $100/mo outflow) -> ruinProb12 must be > 0.5
+  const s12 = {
+    version: 1, currency: 'USD',
+    accounts: [{ id: 'a1', name: 'Cash', type: 'Checking', balance: 115000, currency: 'USD' }],
+    flows: [{ id: 'f1', name: 'Living', kind: 'expense', amount: 10000, currency: 'USD' }],
+    subscriptions: [], debts: [], goals: []
+  };
+  const r12 = F.runFinancialStressTest(s12, { scenarioType: 'job_loss' });
+  assert.equal(r12.deterministicRunwayMonths, 11.5);
+  assert.ok(r12.ruinProb12 > 0.5, `Expected ruinProb12 > 0.5 for 11.5mo runway, got ${r12.ruinProb12}`);
+
+  // 35.5-month runway ($3,550 liquid, $100/mo outflow) -> month-36 exhaustion counted in ruinProb36
+  const s36 = structuredClone(s12);
+  s36.accounts[0].balance = 355000;
+  const r36 = F.runFinancialStressTest(s36, { scenarioType: 'job_loss' });
+  assert.equal(r36.deterministicRunwayMonths, 35.5);
+  assert.ok(r36.ruinProb36 > 0.4, `Expected ruinProb36 > 0.4 for 35.5mo runway, got ${r36.ruinProb36}`);
+
+  // Caller overrides respected on default job_loss preset
+  const overrideRes = F.runFinancialStressTest(s12, { expenseShockPct: 0.5, oneTimeEmergencyCost: 50000 });
+  assert.equal(overrideRes.oneTimeEmergencyCost, 50000);
+  assert.equal(overrideRes.startingLiquidAfterEmergency, 65000);
+  assert.equal(overrideRes.shockedMonthlyOutflows, 15000);
+
+  // Stagflation aligns debtRateSpikePct to 0.02
+  const sDebt = structuredClone(s12);
+  sDebt.debts = [{ id: 'd1', name: 'Loan', balance: 1200000, minimum: 10000, apr: 10, currency: 'USD' }];
+  const stagRes = F.runFinancialStressTest(sDebt, { scenarioType: 'stagflation' });
+  assert.equal(stagRes.extraMonthlyDebtInterest, 2000); // 2% of 1,200,000 / 12 = 2,000
+
+  // Signed positive surplus reported in monthlyNetCashFlow
+  const sSurplus = {
+    version: 1, currency: 'USD',
+    accounts: [{ id: 'a1', name: 'Cash', type: 'Checking', balance: 500000, currency: 'USD' }],
+    flows: [
+      { id: 'f1', name: 'Salary', kind: 'income', amount: 500000, currency: 'USD' },
+      { id: 'f2', name: 'Living', kind: 'expense', amount: 100000, currency: 'USD' }
+    ],
+    subscriptions: [], debts: [], goals: []
+  };
+  const surplusRes = F.runFinancialStressTest(sSurplus, { scenarioType: 'custom', incomeDropPct: 0 });
+  assert.equal(surplusRes.monthlyNetCashBurn, 0);
+  assert.equal(surplusRes.monthlyNetCashFlow, 400000);
+});
+
 
 
 
