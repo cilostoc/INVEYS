@@ -18,31 +18,31 @@
 <!-- VPS Auth / Multi-User & Lock Screen Modal -->
 <div id="auth-overlay" style="display:none">
   <div class="auth-card">
-    <div style="font-size:36px;color:#83a85e">ıv.</div>
+    <div class="auth-brand-mark" aria-hidden="true">ıv.</div>
     <h2 id="auth-title">INVEYS Cloud Vault</h2>
     <p id="auth-desc">Masuk ke akun Anda untuk menyinkronkan seluruh catatan finansial.</p>
-    <div class="auth-tabs" id="auth-tabs" style="display:flex;gap:6px;background:rgba(0,0,0,0.06);padding:4px;border-radius:10px;margin-bottom:16px;">
-      <button type="button" class="btn active" id="auth-tab-login" style="flex:1;padding:8px 8px;font-size:12px;background:var(--accent,#34d399);color:#05241d;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Password</button>
-      <button type="button" class="btn" id="auth-tab-otp" style="flex:1;padding:8px 8px;font-size:12px;background:transparent;color:inherit;border:none;border-radius:8px;font-weight:600;cursor:pointer;">🔑 Kode OTP</button>
-      <button type="button" class="btn" id="auth-tab-register" style="flex:1;padding:8px 8px;font-size:12px;background:transparent;color:inherit;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Daftar</button>
+    <div class="auth-tabs" id="auth-tabs">
+      <button type="button" class="btn active" id="auth-tab-login">Password</button>
+      <button type="button" class="btn" id="auth-tab-otp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4m-3 3 2 2m-4.5-0.5 2 2"/></svg><span>Kode OTP</span></button>
+      <button type="button" class="btn" id="auth-tab-register">Daftar</button>
     </div>
     <form id="auth-form" data-mode="login">
-      <input type="text" id="auth-name" placeholder="Nama Lengkap (contoh: Hendra)" style="display:none;margin-bottom:12px;text-align:left;" autocomplete="name">
-      <input type="email" id="auth-email" placeholder="Alamat Email (contoh: support@inveys.io)" style="margin-bottom:12px;text-align:left;" autocomplete="email" required>
+      <input type="text" id="auth-name" placeholder="Nama Lengkap (contoh: Hendra)" style="display:none" autocomplete="name">
+      <input type="email" id="auth-email" placeholder="Alamat Email (contoh: support@inveys.io)" autocomplete="email" required>
       <div id="auth-pw-wrap">
-        <input type="password" id="auth-password" placeholder="Password (minimal 6 karakter)" autocomplete="current-password" autofocus style="margin-bottom:14px;text-align:left;">
+        <input type="password" id="auth-password" placeholder="Password (minimal 6 karakter)" autocomplete="current-password" autofocus>
       </div>
-      <div id="auth-otp-wrap" style="display:none;margin-bottom:14px;">
-        <div style="display:flex;gap:8px;margin-bottom:8px;">
-          <input type="text" id="auth-otp-code" placeholder="6 Digit Kode OTP" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" style="flex:1;text-align:center;font-size:18px;letter-spacing:4px;font-weight:bold;margin:0;">
-          <button type="button" class="btn primary" id="auth-send-otp-btn" style="white-space:nowrap;padding:8px 12px;font-size:12px;">Kirim OTP</button>
+      <div id="auth-otp-wrap" class="auth-otp-wrap" style="display:none">
+        <div class="auth-otp-row">
+          <input type="text" id="auth-otp-code" class="auth-otp-input" placeholder="6 Digit Kode OTP" maxlength="6" pattern="[0-9]{6}" inputmode="numeric">
+          <button type="button" class="btn primary auth-send-otp-btn" id="auth-send-otp-btn">Kirim OTP</button>
         </div>
-        <small id="auth-otp-status" style="display:block;font-size:11px;color:var(--muted);line-height:1.4;text-align:left;"></small>
+        <small id="auth-otp-status" class="auth-otp-status"></small>
       </div>
       <button type="submit" class="btn primary" id="auth-submit-btn">Masuk ke Vault</button>
-      <p id="auth-error" class="form-error" style="margin-top:10px;display:none;color:#ef4444;font-size:12px;" role="alert"></p>
-      <p style="margin-top:16px;margin-bottom:0;font-size:11px;" id="auth-switch-p">
-        <button type="button" id="auth-mode-switch" style="background:none;border:none;color:var(--accent,#34d399);cursor:pointer;font-size:11px;padding:0;text-decoration:underline;">Belum punya akun? Daftar gratis</button>
+      <p id="auth-error" class="form-error auth-error" style="display:none" role="alert"></p>
+      <p class="auth-switch-p" id="auth-switch-p">
+        <button type="button" id="auth-mode-switch" class="auth-link-btn">Belum punya akun? Daftar gratis</button>
       </p>
     </form>
   </div>
@@ -51,43 +51,43 @@
 <!-- Vault Lock Screen (Biometric & Quick PIN Security) -->
 <div id="vault-lock-screen" style="display:none">
   <div class="vault-lock-card">
-    <div class="vault-lock-badge">
-      <span class="vault-lock-icon">🔒</span>
+    <div class="vault-lock-badge" aria-hidden="true">
+      <svg class="vault-lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
     </div>
     <h2 id="vault-lock-title">INVEYS Sovereign Vault</h2>
     <p id="vault-lock-subtitle">Brankas finansial terkunci demi keamanan data Anda.</p>
     <div class="vault-lock-user" id="vault-lock-user-wrap">
       <span class="avatar" id="vault-lock-avatar">IV</span>
-      <div style="text-align:left;">
+      <div class="vault-lock-user-copy">
         <b id="vault-lock-name">Sovereign Member</b>
-        <small id="vault-lock-email" style="display:block;opacity:0.75;font-size:11px;">Local Vault</small>
+        <small id="vault-lock-email" class="vault-lock-email">Local Vault</small>
       </div>
     </div>
-    <div id="vault-lock-actions" style="margin-top:16px;"></div>
-    <p id="vault-lock-error" class="form-error" style="margin-top:10px;display:none;color:#ef4444;font-size:12px;" role="alert"></p>
-    <div class="vault-lock-footer" style="margin-top:18px;display:flex;gap:10px;justify-content:center;align-items:center;font-size:11px;">
-      <button type="button" class="btn-link" id="vault-lock-switch-btn" style="background:none;border:none;color:var(--accent,#34d399);cursor:pointer;font-size:11px;text-decoration:underline;">Buka dengan Password</button>
-      <span style="opacity:0.4;">·</span>
-      <button type="button" class="btn-link" id="vault-lock-logout-btn" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:11px;">Keluar (Log Out)</button>
+    <div id="vault-lock-actions" class="vault-lock-actions"></div>
+    <p id="vault-lock-error" class="form-error auth-error" style="display:none" role="alert"></p>
+    <div class="vault-lock-footer">
+      <button type="button" class="btn-link auth-link-btn" id="vault-lock-switch-btn">Buka dengan Password</button>
+      <span class="vault-lock-sep" aria-hidden="true">·</span>
+      <button type="button" class="btn-link auth-link-btn muted" id="vault-lock-logout-btn">Keluar (Log Out)</button>
     </div>
   </div>
 </div>
 
 <div class="app-shell">
   <aside class="sidebar" id="sidebar">
-    <div class="sidebar-brand-row"><a href="#home" class="brand" aria-label="INVEYS home"><span class="brand-symbol">ı<span>v</span></span><span class="brand-name">INVEYS<span class="brand-dot">.</span></span></a><button id="sidebar-pin" class="icon-button sidebar-pin" aria-label="Pin navigation" title="Pin navigation" aria-pressed="false">⌖</button><button id="sidebar-close" class="icon-button sidebar-close" aria-label="Close navigation">×</button></div>
+    <div class="sidebar-brand-row"><a href="#home" class="brand" aria-label="INVEYS home"><span class="brand-symbol">ı<span>v</span></span><span class="brand-name">INVEYS<span class="brand-dot">.</span></span></a><button id="sidebar-pin" class="icon-button sidebar-pin" aria-label="Pin navigation" title="Pin navigation" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><button id="sidebar-close" class="icon-button sidebar-close" aria-label="Close navigation">×</button></div>
     <div class="nav-label">YOUR FINANCIAL WORLD</div>
     <nav id="navigation" aria-label="Main navigation"></nav>
     <div class="sidebar-bottom">
-      <button class="bottom-link pwa-install-link" id="pwa-install-button" aria-label="Install INVEYS App" title="Install INVEYS App" data-action="pwa-install"><span class="sidebar-icon">📲</span><span class="nav-text">Install App</span></button>
-      <button class="bottom-link" id="about-button" aria-label="About INVEYS" title="About INVEYS"><span class="sidebar-icon">✧</span><span class="nav-text">About INVEYS</span></button>
-      <button class="bottom-link" data-page="settings" id="settings-button" aria-label="Settings & data" title="Settings & data"><span class="sidebar-icon">⚙</span><span class="nav-text">Settings & data</span></button>
-      <div class="profile-wrap"><button class="profile" id="profile-button" aria-label="Open account menu" aria-expanded="false"><span class="avatar">HF</span><span class="profile-copy"><b>Hendra Febriansyah</b><small>Local demo account</small></span><span class="profile-status"></span><span class="profile-chevron">›</span></button><div class="profile-popover" id="profile-popover"><div class="profile-popover-header"><span class="avatar">HF</span><div><b class="profile-popover-name">Hendra Febriansyah</b><small class="profile-popover-email">Local demo account</small></div></div><div class="profile-popover-divider"></div><button class="profile-popover-item" id="popover-admin-btn" data-page="admin" data-close="1" style="display:none;color:var(--accent,#34d399);font-weight:600;"><span>🛡️</span><span>Admin Control Panel</span></button><button class="profile-popover-item" data-action="pwa-install"><span>📲</span><span>Install INVEYS App</span></button><button class="profile-popover-item" data-page="settings" data-close="1"><span>⚙</span><span>Account Settings</span></button><button class="profile-popover-item" id="popover-landing-btn" onclick="window.location.href=(location.protocol==='file:'?'landing.html':'/')"><span>🌐</span><span>Landing Page</span></button><button class="profile-popover-item" id="popover-lock-btn"><span>🔒</span><span>Lock Vault</span></button><button class="profile-popover-item profile-popover-danger" id="popover-logout-btn"><span>⏻</span><span>Log Out</span></button><div class="profile-popover-divider"></div><div class="profile-popover-footer"><small>INVEYS v0.23.0</small></div></div></div>
+      <button class="bottom-link pwa-install-link" id="pwa-install-button" aria-label="Install INVEYS App" title="Install INVEYS App" data-action="pwa-install"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span><span class="nav-text">Install App</span></button>
+      <button class="bottom-link" id="about-button" aria-label="About INVEYS" title="About INVEYS"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/></svg></span><span class="nav-text">About INVEYS</span></button>
+      <button class="bottom-link" data-page="settings" id="settings-button" aria-label="Settings & data" title="Settings & data"><span class="sidebar-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span class="nav-text">Settings & data</span></button>
+      <div class="profile-wrap"><button class="profile" id="profile-button" aria-label="Open account menu" aria-expanded="false"><span class="avatar">HF</span><span class="profile-copy"><b>Hendra Febriansyah</b><small>Local demo account</small></span><span class="profile-status"></span><span class="profile-chevron">›</span></button><div class="profile-popover" id="profile-popover"><div class="profile-popover-header"><span class="avatar">HF</span><div><b class="profile-popover-name">Hendra Febriansyah</b><small class="profile-popover-email">Local demo account</small></div></div><div class="profile-popover-divider"></div><button class="profile-popover-item profile-popover-accent" id="popover-admin-btn" data-page="admin" data-close="1" style="display:none"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v6c0 5 3.5 8.5 7 9 3.5-.5 7-4 7-9V6l-7-3z"/></svg><span>Admin Control Panel</span></button><button class="profile-popover-item" data-action="pwa-install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>Install INVEYS App</span></button><button class="profile-popover-item" data-page="settings" data-close="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Account Settings</span></button><button class="profile-popover-item" id="popover-landing-btn" onclick="window.location.href=(location.protocol==='file:'?'landing.html':'/')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg><span>Landing Page</span></button><button class="profile-popover-item" id="popover-lock-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Lock Vault</span></button><button class="profile-popover-item profile-popover-danger" id="popover-logout-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v9m6.36-5.36a9 9 0 1 1-12.72 0"/></svg><span>Log Out</span></button><div class="profile-popover-divider"></div><div class="profile-popover-footer"><small>INVEYS v0.23.0</small></div></div></div>
     </div>
   </aside>
   <button id="nav-backdrop" class="nav-backdrop" aria-label="Close navigation" tabindex="-1"></button>
   <div class="main-shell">
-    <header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" id="menu-button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button><span class="breadcrumb-icon" id="breadcrumb-icon"></span><span>Workspace</span><span class="slash">/</span><b id="breadcrumb-page">Overview</b></div><div class="top-actions"><button class="search-launch" id="search-button"><span>⌕</span> Search your finances <kbd>/</kbd></button><div class="quick-preferences"><select id="language-switch" aria-label="Language"><option value="id">Indonesia</option><option value="en">English</option></select><select id="currency-switch" aria-label="Reporting currency"></select><button class="icon-button switch-slide" id="theme-switch" role="switch" aria-checked="false" aria-label="Theme" title="Mode Tema (Geser/klik)">☾</button><button class="icon-button switch-slide privacy-switch" id="privacy-switch" role="switch" aria-checked="false" data-action="privacy" aria-label="Ghost Mode / Sembunyikan Saldo" title="Mode Privasi / Ghost Mode (Geser/klik)">👁</button><button class="icon-button switch-slide easy-mode-switch" id="easy-mode-switch" role="switch" aria-checked="false" data-action="easy-mode" aria-label="Mode Santai & Huruf Besar" title="Mode Santai & Huruf Besar (Ramah Lansia / Boomer)">👓</button></div><span class="local-status"><i></i>Saved on this device</span><button class="icon-button" id="notification-button" aria-label="Open upcoming tasks"></button><button class="icon-button" id="auth-lock-btn" aria-label="Lock workspace" title="Lock workspace">🔒</button></div></header>
+    <header class="topbar"><div class="breadcrumb"><button class="icon-button mobile-menu" id="menu-button" aria-label="Toggle navigation" aria-controls="sidebar" aria-expanded="false">☰</button><span class="breadcrumb-icon" id="breadcrumb-icon"></span><span>Workspace</span><span class="slash">/</span><b id="breadcrumb-page">Overview</b></div><div class="top-actions"><button class="search-launch" id="search-button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg> Search your finances <kbd>/</kbd></button><div class="quick-preferences"><select id="language-switch" aria-label="Language"><option value="id">Indonesia</option><option value="en">English</option></select><select id="currency-switch" aria-label="Reporting currency"></select><button class="icon-button switch-slide" id="theme-switch" role="switch" aria-checked="false" aria-label="Theme" title="Mode Tema (Geser/klik)">☾</button><button class="icon-button switch-slide privacy-switch" id="privacy-switch" role="switch" aria-checked="false" data-action="privacy" aria-label="Ghost Mode / Sembunyikan Saldo" title="Mode Privasi / Ghost Mode (Geser/klik)">👁</button><button class="icon-button switch-slide easy-mode-switch" id="easy-mode-switch" role="switch" aria-checked="false" data-action="easy-mode" aria-label="Mode Santai & Huruf Besar" title="Mode Santai & Huruf Besar (Ramah Lansia / Boomer)">Aa</button></div><span class="local-status"><i></i>Saved on this device</span><button class="icon-button" id="notification-button" aria-label="Open upcoming tasks"></button><button class="icon-button" id="auth-lock-btn" aria-label="Lock workspace" title="Lock workspace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button></div></header>
     <main id="main" tabindex="-1"></main>
     <footer><span>INVEYS · Your financial life, connected.</span><span>Demo workspace · Manual records · No bank connection</span></footer>
   </div>
