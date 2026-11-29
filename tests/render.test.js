@@ -1252,7 +1252,7 @@ test('financial restore handles wrapped backup file, previews breakdown, and sup
 
   // Create a customized candidate backup
   const candidate = JSON.parse(JSON.stringify(originalState));
-  candidate.name = 'Cadangan Pribadi Hendra';
+  candidate.name = 'Cadangan Pribadi Utama';
   const newTx = {
     id: 'tx-backup-test-1',
     date: '2026-11-01',
@@ -1294,7 +1294,7 @@ test('financial restore handles wrapped backup file, previews breakdown, and sup
   // Preview modal should now be shown
   const previewBody = app.elements.get('#modal-body').innerHTML;
   assert.match(previewBody, /FILE CADANGAN TERVALIDASI|VERIFIED BACKUP FILE/);
-  assert.match(previewBody, /Cadangan Pribadi Hendra/);
+  assert.match(previewBody, /Cadangan Pribadi Utama/);
   assert.match(previewBody, /backup-exec-replace/);
   assert.match(previewBody, /backup-exec-merge/);
 

@@ -20,9 +20,9 @@ Data kontrak resmi dari **PT Pegadaian (Persero)** telah dimuat secara terstanda
 
 ---
 
-## 1. Rincian Data Kontrak Resmi Pegadaian Mulia (50 Gram)
+## 1. Rincian Contoh Data Kontrak Pegadaian Mulia (50 Gram)
 
-Berdasarkan dokumen akad pembiayaan resmi nasabah **Muhamad Hendra Febriansyah**:
+Berdasarkan contoh simulasi akad pembiayaan (**Sample Vault Owner**):
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -31,9 +31,9 @@ Berdasarkan dokumen akad pembiayaan resmi nasabah **Muhamad Hendra Febriansyah**
 │ Produk & Program         │ Pegadaian Mulia Ultimate (Fisik Batangan 24K)    │
 │ Produsen / Vendor Logam  │ PT Pegadaian Galeri 24                           │
 │ Berat / Keping           │ 1 Keping @ 50.0 Gram (Kadar Kemurnian 99.99%)    │
-│ Nomor Kontrak            │ 1379326370001000                                 │
-│ Nomor Aplikasi           │ 0217881506505922                                 │
-│ Nomor CIF Nasabah        │ 1011695038                                       │
+│ Nomor Kontrak            │ DEMO-0000-0000-0000                              │
+│ Nomor Aplikasi           │ DEMO-APP-00000000                                │
+│ Nomor CIF Nasabah        │ DEMO-CIF-0000                                    │
 │ Tanggal Akad Pembiayaan  │ 31 Agustus 2026                                  │
 │ Tanggal Jatuh Tempo      │ 31 Agustus 2031 (Tenor: 60 Bulan)                │
 ├──────────────────────────┼──────────────────────────────────────────────────┤

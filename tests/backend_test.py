@@ -483,32 +483,32 @@ class Backend(unittest.TestCase):
             self.assertEqual(short_pw_st, 400)
 
             # 2. Register User 1
-            st1, h1, res1 = self.request_full('/api/auth/register', {'email': 'hendra@inveys.io', 'password': 'PasswordHendra123', 'name': 'Hendra'}, headers_origin)
+            st1, h1, res1 = self.request_full('/api/auth/register', {'email': 'alice@example.com', 'password': 'PasswordAlice123', 'name': 'Alice'}, headers_origin)
             self.assertEqual(st1, 200)
             self.assertTrue(res1['ok'])
             self.assertNotIn('token', res1)
-            self.assertEqual(res1['user']['email'], 'hendra@inveys.io')
-            self.assertEqual(res1['user']['name'], 'Hendra')
+            self.assertEqual(res1['user']['email'], 'alice@example.com')
+            self.assertEqual(res1['user']['name'], 'Alice')
             headers_u1 = self.session_headers(h1, res1)
 
             # 3. Duplicate email registration rejected
-            dup_st, dup_res = self.request('/api/auth/register', {'email': 'hendra@inveys.io', 'password': 'OtherPassword123'}, headers_origin)
+            dup_st, dup_res = self.request('/api/auth/register', {'email': 'alice@example.com', 'password': 'OtherPassword123'}, headers_origin)
             self.assertEqual(dup_st, 400)
 
             # 4. Register User 2
-            st2, h2, res2 = self.request_full('/api/auth/register', {'email': 'partner@inveys.io', 'password': 'PasswordPartner123', 'name': 'Partner'}, headers_origin)
+            st2, h2, res2 = self.request_full('/api/auth/register', {'email': 'partner@example.com', 'password': 'PasswordPartner123', 'name': 'Partner'}, headers_origin)
             self.assertEqual(st2, 200)
             headers_u2 = self.session_headers(h2, res2)
 
             # 5. User 1 logs in with email & password
-            st_login, h_login, res_login = self.request_full('/api/auth/login', {'email': 'hendra@inveys.io', 'password': 'PasswordHendra123'}, headers_origin)
+            st_login, h_login, res_login = self.request_full('/api/auth/login', {'email': 'alice@example.com', 'password': 'PasswordAlice123'}, headers_origin)
             self.assertEqual(st_login, 200)
             self.assertNotIn('token', res_login)
             self.assertIn('inveys_session=', h_login.get('Set-Cookie', ''))
             self.assertTrue(res_login.get('csrf'))
 
             # 6. Tenant Isolation: User 1 writes their workspace
-            ws_u1_payload = {'workspace': {'id': 'ws_hendra', 'name': 'Hendra Vault', 'accounts': [{'id': 'a1', 'balance': 50000000}]}}
+            ws_u1_payload = {'workspace': {'id': 'ws_alice', 'name': 'Alice Vault', 'accounts': [{'id': 'a1', 'balance': 50000000}]}}
             st_ws1, _ = self.request('/api/workspace', ws_u1_payload, headers_u1)
             self.assertEqual(st_ws1, 200)
 
@@ -517,10 +517,10 @@ class Backend(unittest.TestCase):
             st_ws2, _ = self.request('/api/workspace', ws_u2_payload, headers_u2)
             self.assertEqual(st_ws2, 200)
 
-            # 8. User 1 retrieves their workspace -> receives Hendra Vault only
+            # 8. User 1 retrieves their workspace -> receives Alice Vault only
             st_get1, res_get1 = self.request('/api/workspace', headers=headers_u1)
             self.assertEqual(st_get1, 200)
-            self.assertEqual(res_get1['workspace']['name'], 'Hendra Vault')
+            self.assertEqual(res_get1['workspace']['name'], 'Alice Vault')
             self.assertEqual(res_get1['workspace']['accounts'][0]['balance'], 50000000)
 
             # 9. User 2 retrieves their workspace -> receives Partner Vault only
@@ -532,7 +532,7 @@ class Backend(unittest.TestCase):
             # 10. Check /api/auth/me for User 1
             st_me, res_me = self.request('/api/auth/me', headers=headers_u1)
             self.assertEqual(st_me, 200)
-            self.assertEqual(res_me['user']['email'], 'hendra@inveys.io')
+            self.assertEqual(res_me['user']['email'], 'alice@example.com')
 
     def test_payment_order_create_simulate_and_license_status(self):
         with tempfile.TemporaryDirectory() as d, \

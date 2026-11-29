@@ -102,4 +102,4 @@ Seluruh rangkaian pengujian regresi dan endpoint backend dijalankan dan lulus 10
 - **Node.js Automated Test Suite**: 246 tests passed (0 failed).
 - **Python Backend Test Suite**: 14 tests passed (0 failed).
 - **Standalone Build**: Kompilasi sukses ke berkas mandiri `inveys-app.html` via `python3 build.py`.
-- **Distribusi Siap Pakai**: Berkas arsip kompresi lengkap disimpan di `/Users/muhamadhendrafebriansyah/Downloads/inveys-v0.21.0-vps-ready.zip` dan disinkronkan ke direktori `/Users/muhamadhendrafebriansyah/Downloads/inveys/`.
+- **Distribusi Siap Pakai**: Arsip rilis kompresi lengkap (`inveys-v0.21.0-vps-ready.zip`) dibangun dari direktori proyek lokal.
