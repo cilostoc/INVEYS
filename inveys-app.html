@@ -9861,8 +9861,255 @@ function parseShopeePayStatement(lines, year = new Date().getFullYear(), currenc
  return rows;
 }
 
-function parseReceipt(lines,today,currency){
- if(!lines||!lines.length)return null;
+function extractReceiptMetadata(text){
+ const s=String(text||'');
+ const receiptNo=(s.match(/(?:\b(?:INV(?:OICE)?|NO\.?\s*(?:STRUK|NOTA|BON|TRX|TRANS|ORDER|RECEIPT)|ORDER\s*ID|RECEIPT\s*#?|STRUK\s*#?)\s*[:#-]?\s*)([A-Z0-9][A-Z0-9/_-]{3,31})/i)?.[1]||'').trim().slice(0,80);
+ const rrn=(s.match(/(?:\b(?:RRN|APPR(?:OVAL)?\s*CODE|AUTH(?:ORIZATION)?\s*CODE|TRACE\s*(?:NO)?|REF(?:ERENCE)?\s*(?:NO|ID)?)\s*[:#-]?\s*)([A-Z0-9]{6,20})/i)?.[1]||'').trim().slice(0,64);
+ const txTime=(s.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.][0-5]\d)?\b/)||[])[0]?.replace('.',':').slice(0,5)||'';
+ const last4=(s.match(/(?:VISA|MASTERCARD|MASTER|JCB|AMEX|DEBIT|KARTU|CARD)[^\n\d]{0,16}(?:\*{2,}|x{2,}|•{2,})?(\d{4})\b/i)?.[1]||'');
+ let paymentHint='';
+ if(/\bQRIS\b/i.test(s))paymentHint='QRIS';
+ else if(/\bGOPAY|GO-PAY\b/i.test(s))paymentHint='GoPay';
+ else if(/\bOVO\b/i.test(s))paymentHint='OVO';
+ else if(/\bDANA\b/i.test(s))paymentHint='DANA';
+ else if(/\bSHOPEEPAY\b/i.test(s))paymentHint='ShopeePay';
+ else if(last4)paymentHint=`Card •••• ${last4}`;
+ else if(/\b(?:VISA|MASTERCARD|JCB|DEBIT|CREDIT\s*CARD|KARTU\s*KREDIT)\b/i.test(s))paymentHint='Card';
+ else if(/\b(?:TUNAI|CASH)\b/i.test(s))paymentHint='Cash';
+ return {receiptNo:receiptNo||undefined,rrn:rrn||undefined,txTime:txTime||undefined,paymentHint:paymentHint||undefined,last4:last4||undefined};
+}
+function fnv1aHex64(input){
+ let h1=0x811c9dc5,h2=0x01000193;
+ const str=String(input||'');
+ for(let i=0;i<str.length;i++){
+  const c=str.charCodeAt(i);
+  h1^=c;h1=Math.imul(h1,0x01000193);
+  h2^=(c+(i&255));h2=Math.imul(h2,0x85ebca6b);
+ }
+ return ((h1>>>0).toString(16).padStart(8,'0'))+((h2>>>0).toString(16).padStart(8,'0'));
+}
+function normalizeDescKey(name){
+ return String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,80);
+}
+function rowFingerprint(row,occurrenceIndex=0){
+ const base=[row.accountId||'',row.date||'',row.kind||'',row.currency||'',row.amount||0,normalizeDescKey(row.name),row.receiptNo||'',row.rrn||''].join('|');
+ return `fp:${fnv1aHex64(base)}:${occurrenceIndex}`;
+}
+function assignRowFingerprints(rows){
+ const seen=new Map();
+ return (rows||[]).map(d=>{
+  if(d.sourceKey&&!String(d.sourceKey).match(/^ai(?:-[a-z]+)?-\d{12,}-/))return d;
+  const key=[d.accountId||'',d.date||'',d.kind||'',d.currency||'',d.amount||0,normalizeDescKey(d.name),d.receiptNo||'',d.rrn||''].join('|');
+  const idx=seen.get(key)||0;
+  seen.set(key,idx+1);
+  return {...d,sourceKey:rowFingerprint(d,idx)};
+ });
+}
+function hammingDistanceHex64(a,b){
+ if(typeof a!=='string'||typeof b!=='string'||!/^[a-f0-9]{16}$/i.test(a)||!/^[a-f0-9]{16}$/i.test(b))return Infinity;
+ let dist=0;
+ for(let i=0;i<16;i++){
+  let x=parseInt(a[i],16)^parseInt(b[i],16);
+  while(x){dist+=x&1;x>>=1;}
+ }
+ return dist;
+}
+const MERCHANT_ALIAS_GROUPS=[
+ ['starbucks','sari coffee'],
+ ['alfamart','sumber alfaria'],
+ ['alfamidi','midi utama'],
+ ['indomaret','indomarco'],
+ ['kfc','fast food indonesia'],
+ ['mcdonald','mcd','rekso nasional'],
+ ['kopi kenangan','bumi berkah boga'],
+ ['pertamina','spbu'],
+ ['shell','shell indonesia'],
+ ['uniqlo','fast retailing'],
+ ['ikea','rumah mebel'],
+ ['tokopedia','tokopedia'],
+ ['shopee','airpay','shopeepay'],
+ ['gojek','gopay','dompet anak bangsa'],
+ ['ovo','visionet','bumi indah cemerlang'],
+ ['dana','espay']
+];
+const BANK_BRAND_ALIASES={
+ bca:['bca','bank central asia','klikbca','mybca'],
+ mandiri:['mandiri','bank mandiri','livin'],
+ bri:['bri','bank rakyat indonesia','brimo','britama'],
+ bni:['bni','bank negara indonesia','wondr'],
+ bsi:['bsi','bank syariah indonesia','bsmdidja'],
+ seabank:['seabank','sea bank'],
+ jago:['jago','bank jago'],
+ cimb:['cimb','cimb niaga'],
+ smbc:['smbc','jenius','btpn'],
+ superbank:['superbank'],
+ krom:['krom'],
+ gopay:['gopay','go-pay'],
+ ovo:['ovo'],
+ dana:['dana'],
+ shopeepay:['shopeepay','shopee pay']
+};
+function accountAliases(acc){
+ const raw=String(acc?.name||'').toLowerCase();
+ const set=new Set();
+ if(raw.length>=4)set.add(raw);
+ for(const a of (acc?.aliases||[]))if(String(a||'').trim().length>=3)set.add(String(a).trim().toLowerCase());
+ const suffix=raw.match(/\b(\d{4})\b/);
+ if(suffix)set.add(suffix[1]);
+ for(const [brand,kws] of Object.entries(BANK_BRAND_ALIASES)){
+  if(kws.some(k=>raw.includes(k))){set.add(brand);for(const k of kws)set.add(k);}
+ }
+ return [...set];
+}
+function hasTransferSignal(row,otherTx=null,state=null){
+ const re=/transfer|pindah|bi-fast|bifast|overbooking|\btrf\b|inhouse|kliring|\bllg\b|top\s*up|isi\s*saldo|rekening\s*pribadi|via\s*flip|via\s*oy|oy\s*indonesia/i;
+ const t1=`${row?.name||''} ${row?.category||''}`;
+ const t2=otherTx?`${otherTx.name||''} ${otherTx.category||''}`:'';
+ if(re.test(t1)||re.test(t2))return true;
+ if(state?.accounts&&otherTx){
+  const a1=state.accounts.find(a=>a.id===row.accountId);
+  const a2=state.accounts.find(a=>a.id===otherTx.accountId);
+  const s1=t1.toLowerCase(),s2=t2.toLowerCase();
+  if(a2&&accountAliases(a2).some(k=>k.length>=3&&s1.includes(k)))return true;
+  if(a1&&accountAliases(a1).some(k=>k.length>=3&&s2.includes(k)))return true;
+ }
+ return false;
+}
+function inferSingleSideTransfer(draft,state){
+ if(!draft||!['expense','income'].includes(draft.kind)||!state?.accounts?.length)return null;
+ const desc=`${draft.name||''} ${draft.category||''}`;
+ const lower=desc.toLowerCase();
+ const hasSignal=/transfer|pindah|bi-fast|bifast|overbooking|\btrf\b|inhouse|kliring|\bllg\b|top\s*up|isi\s*saldo|rekening\s*pribadi|via\s*flip|via\s*oy/i.test(lower)||draft.category==='Transfer Antar Akun';
+ if(!hasSignal)return null;
+ const memberNames=(state.members||[]).map(m=>String(m.name||'').toLowerCase()).filter(Boolean);
+ const explicitThirdParty=/(?:ke|to|dari|from)\s+(?:rek\.?\s+)?(?:bpk|ibu|sdr|sdri|pak|bu|mr|mrs|ms)\b/i.test(lower);
+ const candidates=[];
+ for(const acc of state.accounts){
+  if(acc.id===draft.accountId)continue;
+  const aliases=accountAliases(acc);
+  let matchedAlias='';
+  for(const al of aliases){
+   if(al.length<3)continue;
+   const safe=al.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   if(new RegExp(`\\b${safe}\\b`,'i').test(lower)){matchedAlias=al;break;}
+  }
+  if(!matchedAlias)continue;
+  const isDigitsOnly=/^\d{4}$/.test(matchedAlias);
+  if(explicitThirdParty&&!isDigitsOnly&&!memberNames.some(mn=>mn.split(/\s+/).some(p=>p.length>=3&&lower.includes(p))))continue;
+  candidates.push({acc,matchedAlias,isDigitsOnly});
+ }
+ if(candidates.length!==1)return null;
+ const other=candidates[0].acc;
+ const srcId=draft.kind==='expense'?draft.accountId:other.id;
+ const dstId=draft.kind==='expense'?other.id:draft.accountId;
+ return {
+  accountId:srcId,
+  targetId:dstId,
+  kind:'transfer',
+  matchedAccountId:other.id,
+  matchedAccountName:other.name,
+  matchedAlias:candidates[0].matchedAlias,
+  confidence:candidates[0].isDigitsOnly?'high':'medium',
+  reason:`Terdeteksi referensi ke rekening sendiri (${other.name})`
+ };
+}
+function checkReceiptFileDuplicate(state,{fileHash,dHash,receiptNo,rrn,sourceKey}={}){
+ const txs=state?.transactions||[];
+ const tombstones=state?.operations?.tombstones||[];
+ const allKeys=[sourceKey,fileHash?`sha256:${fileHash}`:null,receiptNo?`rcpt:${String(receiptNo).toLowerCase()}`:null].filter(Boolean);
+ for(const k of allKeys){
+  if(tombstones.includes(k))return {matched:true,matchType:'tombstone',confidence:100,tx:null,reason:'Sumber struk/dokumen ini pernah dihapus sebelumnya (tombstone).'};
+ }
+ for(const t of txs){
+  for(const r of (t.receipts||[])){
+   if(fileHash&&r.fileHash&&r.fileHash===fileHash)return {matched:true,matchType:'exact_file_hash',confidence:100,tx:t,reason:`Foto struk identik (SHA-256 cocok) sudah ditautkan ke ${t.date} · ${t.name}.`};
+   if(receiptNo&&r.receiptNo&&r.receiptNo.toLowerCase()===String(receiptNo).toLowerCase())return {matched:true,matchType:'receipt_id',confidence:98,tx:t,reason:`Nomor struk/invoice ${receiptNo} sudah tercatat pada ${t.date} · ${t.name}.`};
+   if(rrn&&r.rrn&&r.rrn.toLowerCase()===String(rrn).toLowerCase())return {matched:true,matchType:'receipt_id',confidence:98,tx:t,reason:`Kode RRN/Approval ${rrn} sudah tercatat pada ${t.date} · ${t.name}.`};
+   if(dHash&&r.dHash){
+    const dist=hammingDistanceHex64(dHash,r.dHash);
+    if(dist<=8)return {matched:true,matchType:'visual_dhash',confidence:Math.max(76,100-dist*3),distance:dist,tx:t,reason:`Foto struk sangat mirip secara visual (jarak ${dist}/64) dengan ${t.date} · ${t.name}.`};
+   }
+  }
+  if(rrn&&String(t.name||'').toLowerCase().includes(String(rrn).toLowerCase()))return {matched:true,matchType:'receipt_id',confidence:95,tx:t,reason:`Kode RRN/Approval ${rrn} ditemukan di uraian transaksi ${t.date} · ${t.name}.`};
+  const tKeys=[t.sourceKey,...(t.sourceKeys||[]),...(t.receipts||[]).map(r=>r.sourceKey)].filter(Boolean);
+  if(sourceKey&&tKeys.includes(sourceKey))return {matched:true,matchType:'source_key',confidence:100,tx:t,reason:`Sumber transaksi sudah tercatat di jurnal (${t.date} · ${t.name}).`};
+ }
+ return {matched:false,matchType:null,confidence:0,tx:null,reason:''};
+}
+function merchantSimilarityScore(nameA,nameB){
+ const a=normalizeDescKey(nameA),b=normalizeDescKey(nameB);
+ if(!a||!b)return 0;
+ if(a===b)return 30;
+ if(a.includes(b)||b.includes(a))return 25;
+ for(const grp of MERCHANT_ALIAS_GROUPS){
+  if(grp.some(k=>a.includes(k))&&grp.some(k=>b.includes(k)))return 25;
+ }
+ const tokA=new Set(a.split(' ').filter(w=>w.length>=3));
+ const tokB=new Set(b.split(' ').filter(w=>w.length>=3));
+ let overlap=0;
+ for(const w of tokA)if(tokB.has(w))overlap++;
+ if(overlap>=2)return 25;
+ if(overlap===1)return 15;
+ return 0;
+}
+function scoreReceiptMatch(state,draft,tx){
+ if(!draft||!tx||tx.status==='pending'||tx.refundOf)return null;
+ if(draft.kind&&tx.kind&&draft.kind!==tx.kind)return null;
+ const txAmt=tx.originalAmount||tx.amount;
+ const rAmt=draft.amount;
+ const sameCurrency=(tx.currency||state?.currency)===(draft.currency||state?.currency);
+ if(!sameCurrency||txAmt!==rAmt)return null;
+ const d1=Date.parse(draft.date),d2=Date.parse(tx.date);
+ if(isNaN(d1)||isNaN(d2))return null;
+ const dayDelta=Math.round((d2-d1)/86400000); // tx.date - draft.date
+ const isCardTx=Boolean(tx.cardCharge||tx.cardId||(state?.cards||[]).some(c=>c.debtId===tx.targetDebtId));
+ const maxAhead=isCardTx?5:3;
+ const maxBehind=isCardTx?2:3;
+ if(dayDelta>maxAhead||dayDelta<-maxBehind)return null;
+ let score=35;
+ const reasons=['Nominal & mata uang sama'];
+ if(dayDelta===0){score+=12;reasons.push('Tanggal persis sama');}
+ else if(Math.abs(dayDelta)===1){score+=7;reasons.push('Selisih 1 hari');}
+ else if(dayDelta>0&&dayDelta<=maxAhead){score+=4;reasons.push(`Jeda posting bank +${dayDelta} hari`);}
+ const sameAccount=tx.accountId===draft.accountId;
+ if(sameAccount){score+=20;reasons.push('Akun sama');}
+ if(draft.rrn&&(String(tx.name||'').toLowerCase().includes(String(draft.rrn).toLowerCase())||(tx.receipts||[]).some(r=>r.rrn&&r.rrn.toLowerCase()===String(draft.rrn).toLowerCase()))){
+  score+=45;reasons.push(`RRN/Approval ${draft.rrn} cocok`);
+ }
+ if(draft.receiptNo&&(String(tx.name||'').toLowerCase().includes(String(draft.receiptNo).toLowerCase())||(tx.receipts||[]).some(r=>r.receiptNo&&r.receiptNo.toLowerCase()===String(draft.receiptNo).toLowerCase()))){
+  score+=45;reasons.push(`No. struk ${draft.receiptNo} cocok`);
+ }
+ if(draft.last4){
+  const card=tx.cardId?(state?.cards||[]).find(c=>c.id===tx.cardId):null;
+  const acc=(state?.accounts||[]).find(a=>a.id===tx.accountId);
+  if(card&&card.last4===draft.last4){score+=30;reasons.push(`Kartu •••• ${draft.last4} cocok`);}
+  else if(acc&&String(acc.name||'').includes(draft.last4)){score+=25;reasons.push(`Nomor akhir akun •••• ${draft.last4} cocok`);}
+ }else if(draft.paymentHint){
+  const acc=(state?.accounts||[]).find(a=>a.id===tx.accountId);
+  if(acc&&`${acc.name} ${acc.type}`.toLowerCase().includes(draft.paymentHint.toLowerCase())){score+=20;reasons.push(`Metode ${draft.paymentHint} cocok`);}
+ }
+ const merchScore=merchantSimilarityScore(draft.name,tx.name);
+ if(merchScore>0){score+=merchScore;reasons.push('Merchant cocok');}
+ if(rAmt%50000!==0){score+=15;reasons.push('Nominal khas (non-bulat)');}
+ return {id:tx.id,tx,score:Math.min(100,score),crossAccount:!sameAccount,isCardTx,dayDelta,reasons};
+}
+function findReceiptCandidates(state,draft,minScore=55){
+ const out=[];
+ for(const t of (state?.transactions||[])){
+  const scored=scoreReceiptMatch(state,draft,t);
+  if(scored&&scored.score>=minScore)out.push(scored);
+ }
+ return out.sort((a,b)=>b.score-a.score);
+}
+
+function parseReceipt(input,arg2,arg3){
+ const lines=Array.isArray(input)?input:String(input||'').split(/\n/).map(x=>x.trim()).filter(Boolean);
+ if(!lines.length)return null;
+ const isCur=typeof arg2==='string'&&/^[A-Z]{3}$/.test(arg2);
+ const currency=isCur?arg2:(arg3||'IDR');
+ const today=isCur?(arg3||new Date().toISOString().slice(0,10)):(arg2||new Date().toISOString().slice(0,10));
+ const fullText=lines.join('\n');
+ const meta=extractReceiptMetadata(fullText);
  let merchant='';
  for(let i=0;i<Math.min(lines.length,10);i++){
   const l=lines[i];
@@ -9911,7 +10158,7 @@ function parseReceipt(lines,today,currency){
   const l=lines[i];
   if(/(subtotal|sub total|kembali|kembalian|change|diskon|potongan|tunai|cash)/i.test(l))continue;
   if(/\b(grand total|total belanja|total akhir|total bayar|total|jumlah|harga jual)\b/i.test(l)){
-   const nums=[...l.matchAll(/([\d.,]+)/g)].map(x=>x[1]).filter(x=>/\d{3}/.test(x)||/^[1-9]\d*$/.test(x));
+   const nums=[...l.matchAll(/([\d.,]+)/g)].map(x=>x[1]).filter(x=>/\d{3}/.test(x)||/^[1-9]\d*(?:[.,]\d{1,2})?$/.test(x));
    if(nums.length){
     try{totalAmount=number(nums.at(-1),currency);break;}catch{}
    }
@@ -9921,7 +10168,7 @@ function parseReceipt(lines,today,currency){
  if(!totalAmount)return null;
  const kind='expense';
  const name=cleanMerchant(merchant,kind),category=suggestCategory(name,kind);
- return [{name,date,amount:totalAmount,kind,currency,category}];
+ return [{name,date,amount:totalAmount,kind,currency,category,isReceipt:true,...meta}];
 }
 function parse(text,currency='IDR',today=new Date().toISOString().slice(0,10)) {
  currency=/\bRp\b|\bIDR\b/i.test(text)?'IDR':(/\b(USD|EUR|GBP|SGD|AUD|JPY)\b/i.exec(text)?.[1]?.toUpperCase()||currency);
@@ -9986,11 +10233,14 @@ function parse(text,currency='IDR',today=new Date().toISOString().slice(0,10)) {
  if(!Number.isSafeInteger(amount))throw Error('Nominal terlalu besar');
  const kind=/\b(terima|gaji|income)\b/i.test(text)?'income':'expense';
  const name=(lines[0]||'Imported record').slice(0,120);
- return [{name,date:today,amount,kind,currency,category:suggestCategory(name,kind)}];
+ const meta=extractReceiptMetadata(text);
+ const hasRecMeta=Boolean(total||meta.receiptNo||meta.rrn);
+ return [{name,date:today,amount,kind,currency,category:suggestCategory(name,kind),...(hasRecMeta?{isReceipt:true,...meta}:{})}];
 }
-function duplicates(state,row){
+function duplicates(state,row,options={}){
  const list=[];
  const txs=state.transactions||[];
+ const consumedIds=options?.consumedIds||null;
  const rDate=Date.parse(row.date);
  const rName=String(row.name||'').toLowerCase().trim();
  const rAmt=row.amount;
@@ -9998,15 +10248,29 @@ function duplicates(state,row){
  const rKind=row.kind;
  const rAcc=row.accountId;
 
+ // 0. Deterministic sourceKey / receipt fileHash / dHash / receiptNo / RRN check
+ const fileDup=checkReceiptFileDuplicate(state,{fileHash:row.fileHash,dHash:row.dHash,receiptNo:row.receiptNo,rrn:row.rrn,sourceKey:row.sourceKey});
+ if(fileDup.matched&&(!consumedIds||!fileDup.tx||!consumedIds.has(fileDup.tx.id))){
+  const t=fileDup.tx;
+  const txMeta=t?{id:t.id,name:t.name,date:t.date,amount:t.amount,kind:t.kind,category:t.category,accountId:t.accountId}:null;
+  const isExact=fileDup.confidence>=95;
+  list.push({id:t?.id||fileDup.matchType,type:fileDup.matchType==='source_key'||fileDup.matchType==='tombstone'?'same_account':'receipt_exact',isExact,confidence:fileDup.confidence,reason:fileDup.reason,tx:txMeta});
+ }
+
+ const eng = root.InveysEngine || (typeof require === 'function' ? (() => { try { return require('./engine'); } catch { return null; } })() : null);
+
  for(const t of txs){
+  if(consumedIds&&consumedIds.has(t.id))continue;
+  if(list.some(m=>m.id===t.id))continue;
   const tDate=Date.parse(t.date);
   if(isNaN(tDate)||isNaN(rDate))continue;
-  if(Math.abs(tDate-rDate)>2*86400000)continue;
+  const diffDays=Math.abs(tDate-rDate)/86400000;
+  if(diffDays>5)continue;
 
   const txMeta={id:t.id,name:t.name,date:t.date,amount:t.amount,kind:t.kind,category:t.category,accountId:t.accountId};
 
-  // 1. Same account match (Exact or nearby)
-  if(t.accountId===rAcc&&t.currency===rCurr&&t.amount===rAmt&&t.kind===rKind){
+  // 1. Same account match (Exact or nearby within 2 days)
+  if(diffDays<=2&&t.accountId===rAcc&&t.currency===rCurr&&t.amount===rAmt&&t.kind===rKind){
    const tName=String(t.name||'').toLowerCase().trim();
    const isExact=t.date===row.date&&tName===rName;
    const isTransfer = t.kind === 'transfer';
@@ -10015,9 +10279,8 @@ function duplicates(state,row){
    continue;
   }
 
-  // 2. Inter-account Transfer detection with existing transfer transactions
-  // If row is income on Account B, and t is a transfer from Account A -> Account B
-  if(rKind==='income'&&t.kind==='transfer'&&t.targetId===rAcc){
+  // 2. Inter-account Transfer detection with existing transfer transactions (<=2 days)
+  if(diffDays<=2&&rKind==='income'&&t.kind==='transfer'&&t.targetId===rAcc){
    const matchAmt=(t.targetAmount!==undefined?t.targetAmount:t.amount)===rAmt;
    if(matchAmt){
     const srcName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
@@ -10026,15 +10289,13 @@ function duplicates(state,row){
    }
   }
 
-  // If row is expense on Account A, and t is a transfer from Account A -> Account B
-  if(rKind==='expense'&&t.kind==='transfer'&&t.accountId===rAcc&&t.amount===rAmt){
+  if(diffDays<=2&&rKind==='expense'&&t.kind==='transfer'&&t.accountId===rAcc&&t.amount===rAmt){
    const dstName=state.accounts?.find(a=>a.id===t.targetId)?.name||'akun lain';
    list.push({id:t.id,type:'transfer_counterpart',isExact:t.date===row.date,reason:`Transfer counterpart: sudah tercatat sebagai transfer keluar ke ${dstName}`,tx:txMeta});
    continue;
   }
 
-  // If row is transfer from A -> B
-  if(rKind==='transfer'){
+  if(diffDays<=2&&rKind==='transfer'){
    if(t.kind==='transfer'&&t.accountId===rAcc&&t.targetId===row.targetId&&t.amount===rAmt){
     list.push({id:t.id,type:'transfer_exact',isExact:true,reason:'Exact transfer match',tx:txMeta});
     continue;
@@ -10046,6 +10307,42 @@ function duplicates(state,row){
    if(t.kind==='income'&&t.accountId===row.targetId&&(t.targetAmount||t.amount)===rAmt){
     list.push({id:t.id,type:'transfer_counterpart',isExact:t.date===row.date,reason:'Potential duplicate with standalone income on destination account',tx:txMeta});
     continue;
+   }
+  }
+
+  // 3. Cross-session opposite-side transfer match (Bank A uploaded earlier as expense/income, Bank B uploaded now)
+  if(diffDays<=2&&['expense','income'].includes(rKind)&&['expense','income'].includes(t.kind)&&rKind!==t.kind&&t.accountId!==rAcc&&!t.refundOf&&!t.cardCharge){
+   const transferSignal=hasTransferSignal(row,t,state);
+   if(transferSignal){
+    const outAmt=rKind==='expense'?rAmt:t.amount;
+    const inAmt=rKind==='income'?rAmt:t.amount;
+    let amtMatched=false,feeAmount=0,crossCurrency=false;
+    if(t.currency===rCurr){
+     if(outAmt===inAmt){amtMatched=true;}
+     else if(rCurr==='IDR'&&outAmt>inAmt&&[250000,650000].includes(outAmt-inAmt)){amtMatched=true;feeAmount=outAmt-inAmt;}
+    }else if(eng?.convert&&state?.fx?.rates?.[rCurr]&&state?.fx?.rates?.[t.currency]){
+     try{
+      const converted=eng.convert(state,rAmt,rCurr,t.currency);
+      if(converted>0&&Math.abs(converted-t.amount)/Math.max(converted,t.amount)<=0.05){amtMatched=true;crossCurrency=true;}
+     }catch{}
+    }
+    if(amtMatched){
+     const otherName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
+     const feeNote=feeAmount?` (termasuk selisih biaya transfer Rp ${(feeAmount/100).toLocaleString('id-ID')})`:'';
+     const fxNote=crossCurrency?' (lintas mata uang)':'';
+     list.push({id:t.id,type:'merge_to_transfer',isExact:t.date===row.date&&!feeAmount&&!crossCurrency,feeAmount,crossCurrency,reason:`Pasangan transfer lintas sesi dengan ${otherName}${feeNote}${fxNote} — gabungkan menjadi 1 Transfer`,tx:txMeta});
+     continue;
+    }
+   }
+  }
+
+  // 4. Cross-source receipt <-> statement bank match (card settlement delay up to +5d or cross-account high confidence for receipts)
+  const isReceiptRow=Boolean(row.isReceipt||row.fileHash||row.dHash||row.receiptNo||row.rrn||row.paymentHint||row.last4||['receipt','document','ocr','camera'].includes(row.source)||options?.crossAccountReceipt);
+  if(rKind==='expense'&&t.kind==='expense'&&!t.refundOf&&(isReceiptRow||(t.cardCharge&&t.accountId===rAcc))){
+   const scored=scoreReceiptMatch(state,row,t);
+   if(scored&&((scored.crossAccount&&isReceiptRow&&scored.score>=65)||(!scored.crossAccount&&diffDays>2&&(isReceiptRow||t.cardCharge)&&scored.score>=55))){
+    const accName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
+    list.push({id:t.id,type:'receipt_match',isExact:scored.score>=85,score:scored.score,crossAccount:scored.crossAccount,reason:`Cocok dengan transaksi di ${accName} (skor ${scored.score}%: ${scored.reasons.join(', ')})`,tx:txMeta});
    }
   }
  }
@@ -10074,28 +10371,55 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  let exactMatchCount = 0;
  let potentialDuplicateCount = 0;
  let transferPairCount = 0;
+ let mergeTransferCount = 0;
+ let receiptMatchCount = 0;
  let newIncomeSum = 0;
  let newExpenseSum = 0;
  let dupIncomeSum = 0;
  let dupExpenseSum = 0;
+ const consumedIds = new Set();
 
  const items = rows.map((d, index) => {
-  const dups = duplicates(state, d);
-  const hasTransferMatch = dups.some(m => m.type === 'transfer_counterpart' || m.type === 'transfer_exact');
-  const isExact = dups.some(m => m.isExact || m.reason === 'Exact match' || m.type === 'transfer_exact');
+  const dups = duplicates(state, d, { consumedIds });
+  const mergeMatch = dups.find(m => m.type === 'merge_to_transfer');
+  const receiptMatch = dups.find(m => m.type === 'receipt_exact' || m.type === 'receipt_match');
+  const hasTransferMatch = dups.some(m => m.type === 'transfer_counterpart' || m.type === 'transfer_exact' || m.type === 'merge_to_transfer');
+  const isExact = dups.some(m => m.isExact || m.reason === 'Exact match' || m.type === 'transfer_exact' || m.type === 'receipt_exact');
   const isDuplicate = dups.length > 0;
+  if (dups.length && dups[0].tx?.id) consumedIds.add(dups[0].tx.id);
 
   let status = 'new';
   let statusLabel = 'Baru (Belum Tercatat)';
   let badgeClass = 'green';
   let badgeIcon = '🟢';
 
-  if (hasTransferMatch) {
+  if (mergeMatch) {
+   status = 'merge_to_transfer';
+   statusLabel = 'Gabungkan Jadi Transfer';
+   badgeClass = 'blue';
+   badgeIcon = '⇄';
+   transferPairCount++;
+   mergeTransferCount++;
+  } else if (hasTransferMatch) {
    status = 'transfer_counterpart';
    statusLabel = 'Pasangan Transfer';
    badgeClass = 'blue';
    badgeIcon = '⇄';
    transferPairCount++;
+  } else if (receiptMatch && receiptMatch.type === 'receipt_exact') {
+   status = 'exact_match';
+   statusLabel = 'Struk Sudah Tercatat';
+   badgeClass = 'red';
+   badgeIcon = '🛑';
+   exactMatchCount++;
+   receiptMatchCount++;
+  } else if (receiptMatch) {
+   status = 'receipt_match';
+   statusLabel = 'Cocok dengan Transaksi Bank';
+   badgeClass = 'orange';
+   badgeIcon = '🟡';
+   potentialDuplicateCount++;
+   receiptMatchCount++;
   } else if (isExact) {
    status = 'exact_match';
    statusLabel = 'Sudah Tercatat (Klop)';
@@ -10134,6 +10458,8 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
    isExact,
    isDuplicate,
    duplicates: dups,
+   mergeCandidate: mergeMatch || null,
+   receiptCandidate: receiptMatch || null,
    recommendedSelected: status === 'new'
   };
  });
@@ -10146,6 +10472,8 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
   exactMatchCount,
   potentialDuplicateCount,
   transferPairCount,
+  mergeTransferCount,
+  receiptMatchCount,
   newIncomeSum,
   newExpenseSum,
   netNewChange: newIncomeSum - newExpenseSum,
@@ -10195,6 +10523,7 @@ function pairTransferDrafts(draftList,accounts=[]){
     category:'Transfer',
     affectBalance:outDraft.affectBalance??true,
     selected:true,
+    sourceKeys:[...new Set([outDraft.sourceKey,inDraft.sourceKey,...(outDraft.sourceKeys||[]),...(inDraft.sourceKeys||[])].filter(Boolean))],
     pairedFrom:[outDraft.name,inDraft.name]
    });
   }else{
@@ -10277,7 +10606,7 @@ function quickRecord(text,account,today,accounts=[]){
  if(currency!==account.currency)throw Error('Mata uang pesan harus sama dengan akun / Message currency must match the account');
  return {name:String(text).trim().slice(0,120),date:today,amount,currency,accountId:account.id,kind:/\b(gajian|gaji|terima|pemasukan|pendapatan|salary|income|received)\b/i.test(text)?'income':'expense'};
 }
-const api={number,parse,parseReceipt,duplicates,diffReconciliation,pairTransferDrafts,rates,quickIntent,quickRecord,cleanMerchant,suggestCategory,detectBankStatement,parseJagoStatement,parseGopayStatement,parseOvoStatement,parseDanaStatement,parseShopeePayStatement};if(typeof module!=='undefined')module.exports=api;else root.InveysRecording=api;
+const api={number,parse,parseReceipt,extractReceiptMetadata,rowFingerprint,assignRowFingerprints,hammingDistanceHex64,inferSingleSideTransfer,checkReceiptFileDuplicate,scoreReceiptMatch,findReceiptCandidates,duplicates,diffReconciliation,pairTransferDrafts,rates,quickIntent,quickRecord,cleanMerchant,suggestCategory,detectBankStatement,parseJagoStatement,parseGopayStatement,parseOvoStatement,parseDanaStatement,parseShopeePayStatement};if(typeof module!=='undefined')module.exports=api;else root.InveysRecording=api;
 })(typeof window!=='undefined'?window:globalThis);
 
 </script>
@@ -10835,8 +11164,8 @@ function validateRule(s,r){
  if(a.splits!==undefined)F.splitPercent(s,{amount:10000},a.splits);
 }
 function validate(s){const o=s.operations;if(!o||!Array.isArray(o.rules)||o.rules.length>100||new Set(o.rules.map(r=>r.id)).size!==o.rules.length||!Array.isArray(o.activity)||o.activity.length>1000||!Number.isSafeInteger(o.sequence)||o.sequence<0||!Array.isArray(o.tombstones)||o.tombstones.length>10000||o.tombstones.some(k=>!text(k,200)))throw Error('Invalid operations data');for(const r of o.rules)validateRule(s,r);
- for(const a of s.accounts)if(!['ledger','snapshot'].includes(a.balancePolicy))throw Error('Invalid account balance policy');
- for(const t of s.transactions){if(t.balanceApplied!==undefined&&typeof t.balanceApplied!=='boolean')throw Error('Invalid balance application flag');if(!['posted','pending'].includes(t.status)||typeof t.reviewed!=='boolean'||typeof t.hiddenFromReports!=='boolean'||!Array.isArray(t.tags)||t.tags.length>20||t.tags.some(x=>!text(x,40))||t.reviewerId&&!owners(s).includes(t.reviewerId)||t.status==='pending'&&t.balanceApplied!==false)throw Error('Invalid transaction review metadata');if(t.sourceKey!==undefined&&!text(t.sourceKey,200))throw Error('Invalid source key');if(t.receipts!==undefined&&(!Array.isArray(t.receipts)||t.receipts.length>5||t.receipts.some(r=>!text(r.text,2000)||!E.validDate(r.date))))throw Error('Invalid receipt metadata');}
+ for(const a of s.accounts){if(!['ledger','snapshot'].includes(a.balancePolicy))throw Error('Invalid account balance policy');if(a.aliases!==undefined&&(!Array.isArray(a.aliases)||a.aliases.length>10||a.aliases.some(x=>!text(x,40)||!x.trim())))throw Error('Invalid account aliases');}
+ for(const t of s.transactions){if(t.balanceApplied!==undefined&&typeof t.balanceApplied!=='boolean')throw Error('Invalid balance application flag');if(!['posted','pending'].includes(t.status)||typeof t.reviewed!=='boolean'||typeof t.hiddenFromReports!=='boolean'||!Array.isArray(t.tags)||t.tags.length>20||t.tags.some(x=>!text(x,40))||t.reviewerId&&!owners(s).includes(t.reviewerId)||t.status==='pending'&&t.balanceApplied!==false)throw Error('Invalid transaction review metadata');if(t.sourceKey!==undefined&&!text(t.sourceKey,200))throw Error('Invalid source key');if(t.sourceKeys!==undefined&&(!Array.isArray(t.sourceKeys)||t.sourceKeys.length>10||t.sourceKeys.some(k=>!text(k,200))))throw Error('Invalid source keys');if(t.receipts!==undefined&&(!Array.isArray(t.receipts)||t.receipts.length>5||t.receipts.some(r=>!text(r.text,2000)||!E.validDate(r.date)||(r.fileHash!==undefined&&!/^[a-f0-9]{64}$/i.test(r.fileHash))||(r.dHash!==undefined&&!/^[a-f0-9]{16}$/i.test(r.dHash))||(r.receiptNo!==undefined&&!text(r.receiptNo,80))||(r.rrn!==undefined&&!text(r.rrn,64))||(r.paymentHint!==undefined&&!text(r.paymentHint,80)))))throw Error('Invalid receipt metadata');}
  for(const t of s.transactions.filter(t=>t.refundOf)){const original=s.transactions.find(x=>x.id===t.refundOf);if(!original||original.kind!=='expense'||original.refundOf||t.kind!=='expense'||t.accountId!==original.accountId||t.currency!==original.currency||t.category!==original.category||t.status!=='posted'||E.sum(s.transactions.filter(x=>x.refundOf===original.id).map(x=>x.amount))>original.amount)throw Error('Invalid linked refund');}
  for(const t of s.transactions.filter(t=>t.paymentJournal||t.cardCharge)){const card=s.cards.find(c=>c.id===t.cardId),debt=s.debts.find(d=>d.id===t.targetDebtId);if(!card||!debt||card.debtId!==debt.id||t.paymentJournal&&(t.kind!=='transfer'||!Number.isSafeInteger(t.cardAmount)||t.cardAmount<=0||t.cardCurrency!==debt.currency||typeof t.debtApplied!=='boolean'||!E.validDate(t.statementDueDate))||t.cardCharge&&(t.kind!=='expense'||t.currency!==debt.currency||t.balanceApplied!==false||typeof t.debtApplied!=='boolean'))throw Error('Invalid card journal metadata');}
  let last=Infinity;for(const r of o.activity){if(!Number.isSafeInteger(r.sequence)||r.sequence<1||r.sequence>=last||r.sequence>o.sequence||!text(r.action,80)||!text(r.id,80)||typeof r.at!=='string'||!Number.isFinite(Date.parse(r.at))||JSON.stringify(r).length>20000)throw Error('Invalid activity history');last=r.sequence;}return s;
@@ -10849,24 +11178,158 @@ function saveRule(s,r){const n=copy(s);validateRule(n,r);const old=n.operations.
 function removeRule(s,id){const n=copy(s),r=n.operations.rules.find(r=>r.id===id);if(!r)throw Error('Rule missing');n.operations.rules=n.operations.rules.filter(r=>r.id!==id);audit(n,'rule.deleted',id,r,null);E.validate(n);return n;}
 const oldMigrate=E.migrate,oldValidate=E.validate,oldApply=E.applyTransaction,oldEdit=F.editTransaction,oldDelete=F.deleteTransaction;
 E.migrate=s=>migrate(oldMigrate(s));E.validate=s=>{migrate(s);const n=migrate(oldValidate(s));return validate(n);};
-E.applyTransaction=(s,t)=>{const n=migrate(copy(s));if(n.transactions.some(x=>x.id===t.id)||t.sourceKey&&(n.transactions.some(x=>x.sourceKey===t.sourceKey||x.receipts?.some(r=>r.sourceKey===t.sourceKey))||n.operations.tombstones.includes(t.sourceKey)))throw Error('Transaction or source already recorded');const a=n.accounts.find(a=>a.id===t.accountId);if(!a)throw Error('Account missing');let tx=t.rulesApplied?copy(t):applyRules(n,{...t,currency:a.currency});if(tx.refundOf){const original=n.transactions.find(t=>t.id===tx.refundOf);if(!original||original.kind!=='expense'||original.refundOf||original.status==='pending'||original.accountId!==tx.accountId||original.currency!==tx.currency||tx.kind!=='expense')throw Error('Refund must reference a posted expense in the same account');tx.category=original.category;tx.ownerId=original.ownerId;delete tx.splits;if(original.splits?.length){const portions=F.apportion(tx.amount,original.splits).filter(p=>p.value>0).map(p=>({ownerId:p.ownerId,amount:p.value}));if(portions.length>1)tx.splits=portions;else tx.ownerId=portions[0]?.ownerId||original.ownerId;}if(E.sum(n.transactions.filter(t=>t.refundOf===original.id).map(t=>t.amount))+tx.amount>original.amount)throw Error('Refund exceeds the unrefunded expense');}tx.status??='posted';tx.reviewed??=false;tx.hiddenFromReports??=false;tx.tags??=[];
+const txAllSourceKeys=t=>[t.sourceKey,...(t.sourceKeys||[]),...(t.receipts||[]).flatMap(r=>[r.sourceKey,r.fileHash?`sha256:${r.fileHash}`:null,r.receiptNo?`rcpt:${String(r.receiptNo).toLowerCase()}`:null])].filter(Boolean);
+E.applyTransaction=(s,t)=>{const n=migrate(copy(s));const newKeys=txAllSourceKeys(t);if(n.transactions.some(x=>x.id===t.id)||newKeys.some(k=>n.operations.tombstones.includes(k)||n.transactions.some(x=>txAllSourceKeys(x).includes(k))))throw Error('Transaction or source already recorded');const a=n.accounts.find(a=>a.id===t.accountId);if(!a)throw Error('Account missing');let tx=t.rulesApplied?copy(t):applyRules(n,{...t,currency:a.currency});if(tx.refundOf){const original=n.transactions.find(t=>t.id===tx.refundOf);if(!original||original.kind!=='expense'||original.refundOf||original.status==='pending'||original.accountId!==tx.accountId||original.currency!==tx.currency||tx.kind!=='expense')throw Error('Refund must reference a posted expense in the same account');tx.category=original.category;tx.ownerId=original.ownerId;delete tx.splits;if(original.splits?.length){const portions=F.apportion(tx.amount,original.splits).filter(p=>p.value>0).map(p=>({ownerId:p.ownerId,amount:p.value}));if(portions.length>1)tx.splits=portions;else tx.ownerId=portions[0]?.ownerId||original.ownerId;}if(E.sum(n.transactions.filter(t=>t.refundOf===original.id).map(t=>t.amount))+tx.amount>original.amount)throw Error('Refund exceeds the unrefunded expense');}tx.status??='posted';tx.reviewed??=false;tx.hiddenFromReports??=false;tx.tags??=[];
  if(tx.status==='pending'||tx.balanceApplied===false){tx.balanceApplied=false;tx.currency=a.currency;tx.ownerId??=null;if(tx.kind==='transfer'){const target=n.accounts.find(x=>x.id===tx.targetId);if(!target||target.id===a.id)throw Error('Different transfer destination required');tx.targetAmount=E.convert(n,tx.amount,a.currency,target.currency);tx.targetCurrency=target.currency;tx.fxDate=n.fx.date;tx.fxSource=n.fx.source;}n.transactions.unshift(tx);}else{if(tx.kind==='transfer'&&(a.balancePolicy==='snapshot'||n.accounts.find(a=>a.id===tx.targetId)?.balancePolicy==='snapshot'))throw Error('Record transfers involving snapshot accounts as journal-only to preserve observed balances');if(tx.refundOf){tx.kind='income';oldApply(n,tx);tx.kind='expense';}else oldApply(n,tx);tx.balanceApplied=true;if(a.balancePolicy==='snapshot'){a.balance=s.accounts.find(x=>x.id===a.id).balance;tx.balanceApplied=false;}}
  audit(n,'transaction.created',tx.id,null,tx);E.validate(n);Object.assign(t,tx);n.transactions[n.transactions.findIndex(x=>x.id===tx.id)]=t;Object.assign(s,n);return t;
 };
 F.editTransaction=(s,id,changes)=>{const before=s.transactions.find(t=>t.id===id);if(before?.paymentJournal||before?.cardCharge){if(['kind','amount','accountId','targetId'].some(k=>k in changes&&changes[k]!==before[k]))throw Error('Delete and re-record card settlement or purchase to correct financial fields');const n=copy(s),t=n.transactions.find(t=>t.id===id);for(const k of ['name','date','category'])if(k in changes)t[k]=changes[k];if(!text(t.name)||!t.name.trim()||!text(t.category,80)||!E.validDate(t.date))throw Error('Invalid card journal edit');audit(n,'transaction.edited',id,before,t);E.validate(n);return n;}if(before?.refundOf&&['kind','amount','accountId','category'].some(k=>k in changes&&changes[k]!==before[k])||s.transactions.some(t=>t.refundOf===id)&&['kind','amount','accountId','category'].some(k=>k in changes&&changes[k]!==before[k]))throw Error('Delete linked refunds before changing financial fields or category');const n=oldEdit(s,id,changes);audit(n,'transaction.edited',id,before,n.transactions.find(t=>t.id===id));E.validate(n);return n;};
-F.deleteTransaction=(s,id)=>{const before=s.transactions.find(t=>t.id===id);if(s.transactions.some(t=>t.refundOf===id))throw Error('Delete linked refunds before deleting the original expense');let n;if(before?.paymentJournal||before?.cardCharge){n=copy(s);const d=n.debts.find(d=>d.id===before.targetDebtId),c=n.cards.find(c=>c.id===before.cardId);if(!d||!c)throw Error('Linked card/debt missing');if(before.paymentJournal){if(before.balanceApplied!==false)n.accounts.find(a=>a.id===before.accountId).balance+=before.amount;if(before.debtApplied!==false)d.balance+=before.cardAmount;if(c.dueDate===before.statementDueDate){if(c.paid<before.cardAmount)throw Error('Statement was edited; reconcile the payment first');c.paid-=before.cardAmount;}}else{if(before.debtApplied!==false){if(d.balance<before.amount)throw Error('Purchase already repaid; reconcile card debt before deleting');d.balance-=before.amount;}}n.transactions=n.transactions.filter(t=>t.id!==id);}else n=oldDelete(s,id);for(const key of [before.sourceKey,...(before.receipts||[]).map(r=>r.sourceKey)].filter(Boolean))if(!n.operations.tombstones.includes(key))n.operations.tombstones.push(key);audit(n,'transaction.deleted',id,before,null);E.validate(n);return n;};
+F.deleteTransaction=(s,id)=>{const before=s.transactions.find(t=>t.id===id);if(s.transactions.some(t=>t.refundOf===id))throw Error('Delete linked refunds before deleting the original expense');let n;if(before?.paymentJournal||before?.cardCharge){n=copy(s);const d=n.debts.find(d=>d.id===before.targetDebtId),c=n.cards.find(c=>c.id===before.cardId);if(!d||!c)throw Error('Linked card/debt missing');if(before.paymentJournal){if(before.balanceApplied!==false)n.accounts.find(a=>a.id===before.accountId).balance+=before.amount;if(before.debtApplied!==false)d.balance+=before.cardAmount;if(c.dueDate===before.statementDueDate){if(c.paid<before.cardAmount)throw Error('Statement was edited; reconcile the payment first');c.paid-=before.cardAmount;}}else{if(before.debtApplied!==false){if(d.balance<before.amount)throw Error('Purchase already repaid; reconcile card debt before deleting');d.balance-=before.amount;}}n.transactions=n.transactions.filter(t=>t.id!==id);}else n=oldDelete(s,id);for(const key of txAllSourceKeys(before))if(!n.operations.tombstones.includes(key))n.operations.tombstones.push(key);audit(n,'transaction.deleted',id,before,null);E.validate(n);return n;};
 function review(s,id,reviewed=true){const n=copy(s),t=n.transactions.find(t=>t.id===id);if(!t)throw Error('Transaction missing');const old=copy(t);t.reviewed=reviewed;audit(n,'transaction.reviewed',id,old,t);E.validate(n);return n;}
 function post(s,id){const n=copy(s),i=n.transactions.findIndex(t=>t.id===id),t=n.transactions[i];if(!t||t.status!=='pending')throw Error('Only pending records can be posted');const before=copy(t);n.transactions.splice(i,1);t.status='posted';delete t.balanceApplied;E.applyTransaction(n,t);audit(n,'transaction.posted',id,before,t);E.validate(n);return n;}
 function reconcile(s,id,balance,at=today(),source='Manual statement'){const n=copy(s),a=n.accounts.find(a=>a.id===id);if(!a||!Number.isSafeInteger(balance)||!E.validDate(at)||!text(source)||!source.trim())throw Error('Invalid observed balance');const before={balance:a.balance,policy:a.balancePolicy},delta=balance-a.balance;if(!Number.isSafeInteger(delta))throw Error('Balance delta exceeds precision');a.balance=balance;a.balancePolicy='snapshot';a.updated=at;a.observed={date:at,source};for(const t of n.transactions){if(t.accountId===id&&t.balanceApplied!==false||t.kind==='transfer'&&t.targetId===id&&t.balanceApplied!==false)throw Error('Reconcile only after switching linked journal entries to snapshot history');}audit(n,'account.reconciled',id,before,{balance,delta,date:at,source});F.snapshot(n,at);E.validate(n);return n;}
 function policy(s,id,mode){const n=copy(s),a=n.accounts.find(a=>a.id===id);if(!a||!['snapshot','ledger'].includes(mode))throw Error('Invalid balance policy');if(mode==='snapshot')for(const t of n.transactions)if(t.accountId===id||t.kind==='transfer'&&t.targetId===id){t.balanceApplied=false;}const old=a.balancePolicy;a.balancePolicy=mode;audit(n,'account.policy',id,{mode:old},{mode});E.validate(n);return n;}
-function receiptMatches(s,d,view=s.activeView){return F.scopedTransactions(s,view).filter(t=>t.status==='posted'&&!t.refundOf&&!t.cardCharge&&t.kind===d.kind&&t.accountId===d.accountId&&t.currency===d.currency&&(t.originalAmount||t.amount)===d.amount&&Math.abs(E.dayDifference(t.date,d.date))<=3).map(t=>({id:t.id,name:t.name,date:t.date,amount:t.originalAmount||t.amount}));}
-function attachReceipt(s,id,d,view=s.activeView){if(!receiptMatches(s,d,view).some(t=>t.id===id))throw Error('Receipt must match account, currency, amount and date');const n=copy(s),t=n.transactions.find(t=>t.id===id),before=copy(t);if(d.sourceKey&&(n.operations.tombstones.includes(d.sourceKey)||n.transactions.some(x=>x.sourceKey===d.sourceKey||x.receipts?.some(r=>r.sourceKey===d.sourceKey))))throw Error('Receipt source already linked');t.receipts??=[];t.receipts.push({text:String(d.name).slice(0,2000),date:d.date,source:d.source||'capture',...(d.sourceKey?{sourceKey:d.sourceKey}:{})});audit(n,'receipt.linked',id,before,t);E.validate(n);return n;}
+function receiptMatches(s,d,view=s.activeView,opts={}){
+ const R=node?require('./recording'):root.InveysRecording;
+ const scoped=F.scopedTransactions(s,view);
+ const exactSameAcc=scoped.filter(t=>t.status==='posted'&&!t.refundOf&&t.kind===d.kind&&t.accountId===d.accountId&&t.currency===d.currency&&(t.originalAmount||t.amount)===d.amount&&Math.abs(E.dayDifference(t.date,d.date))<=(t.cardCharge?5:3)).map(t=>({id:t.id,name:t.name,date:t.date,amount:t.originalAmount||t.amount,accountId:t.accountId,crossAccount:false,score:100}));
+ const allowCross=opts?.crossAccount===true||d?.allowCrossAccount===true;
+ if(!R?.scoreReceiptMatch||!allowCross)return exactSameAcc;
+ const seen=new Set(exactSameAcc.map(x=>x.id));
+ const extra=[];
+ for(const t of scoped){
+  if(seen.has(t.id))continue;
+  const sc=R.scoreReceiptMatch(s,d,t);
+  if(sc&&sc.score>=65)extra.push({id:t.id,name:t.name,date:t.date,amount:t.originalAmount||t.amount,accountId:t.accountId,crossAccount:sc.crossAccount,score:sc.score,reasons:sc.reasons});
+ }
+ extra.sort((a,b)=>b.score-a.score);
+ return [...exactSameAcc,...extra];
+}
+function attachReceipt(s,id,d,view=s.activeView,opts={}){
+ if(!receiptMatches(s,d,view,opts).some(t=>t.id===id))throw Error('Receipt must match account, currency, amount and date');
+ const n=copy(s),t=n.transactions.find(t=>t.id===id),before=copy(t);
+ const candidateKeys=[d.sourceKey,d.fileHash?`sha256:${d.fileHash}`:null,d.receiptNo?`rcpt:${String(d.receiptNo).toLowerCase()}`:null].filter(Boolean);
+ if(candidateKeys.some(k=>n.operations.tombstones.includes(k)||n.transactions.some(x=>txAllSourceKeys(x).includes(k))))throw Error('Receipt source already linked');
+ t.receipts??=[];
+ if(t.receipts.length>=5)throw Error('Maximum 5 receipts per transaction');
+ const rec={text:String(d.name).slice(0,2000),date:d.date,source:d.source||'capture'};
+ if(d.sourceKey)rec.sourceKey=d.sourceKey;
+ if(d.fileHash&&/^[a-f0-9]{64}$/i.test(d.fileHash))rec.fileHash=d.fileHash.toLowerCase();
+ if(d.dHash&&/^[a-f0-9]{16}$/i.test(d.dHash))rec.dHash=d.dHash.toLowerCase();
+ if(d.receiptNo)rec.receiptNo=String(d.receiptNo).slice(0,80);
+ if(d.rrn)rec.rrn=String(d.rrn).slice(0,64);
+ if(d.paymentHint)rec.paymentHint=String(d.paymentHint).slice(0,80);
+ t.receipts.push(rec);
+ audit(n,'receipt.linked',id,before,t);
+ E.validate(n);
+ return n;
+}
+function mergeTransfer(s,existingId,incoming){
+ const n=migrate(copy(s));
+ const idx=n.transactions.findIndex(t=>t.id===existingId);
+ if(idx===-1)throw Error('Existing transaction missing');
+ const existing=n.transactions[idx];
+ if(!['expense','income'].includes(existing.kind)||existing.refundOf||existing.cardCharge||existing.status!=='posted')throw Error('Only posted standalone income or expense can be merged into a transfer');
+ if(!incoming||!['expense','income'].includes(incoming.kind)||incoming.kind===existing.kind)throw Error('Incoming counterpart must have opposite direction');
+ if(!incoming.accountId||incoming.accountId===existing.accountId)throw Error('Transfer merge requires two different accounts');
+ if(!Number.isSafeInteger(incoming.amount)||incoming.amount<=0||!E.validDate(incoming.date))throw Error('Invalid incoming transfer counterpart');
+ const incKeys=[incoming.sourceKey,...(incoming.sourceKeys||[])].filter(Boolean);
+ if(incKeys.some(k=>n.operations.tombstones.includes(k)||n.transactions.some(x=>txAllSourceKeys(x).includes(k))))throw Error('Transaction or source already recorded');
+
+ const existingIsOut=existing.kind==='expense';
+ const srcId=existingIsOut?existing.accountId:incoming.accountId;
+ const dstId=existingIsOut?incoming.accountId:existing.accountId;
+ const srcAcc=n.accounts.find(a=>a.id===srcId);
+ const dstAcc=n.accounts.find(a=>a.id===dstId);
+ if(!srcAcc||!dstAcc)throw Error('Source or destination account missing');
+
+ const outAmt=existingIsOut?existing.amount:incoming.amount;
+ const inAmt=existingIsOut?incoming.amount:existing.amount;
+ const sameCurrency=srcAcc.currency===dstAcc.currency;
+ const feeAmt=sameCurrency&&outAmt>inAmt?outAmt-inAmt:0;
+ const transferAmt=sameCurrency&&feeAmt>0?inAmt:outAmt;
+ const targetAmt=sameCurrency?transferAmt:inAmt;
+
+ const before=copy(existing);
+ const mergedKeys=[...new Set([existing.sourceKey,...(existing.sourceKeys||[]),...incKeys].filter(Boolean))].slice(0,10);
+
+ // Adjust ONLY the newly arriving account side (the existing transaction already applied its own side if balanceApplied!==false)
+ const existingApplied=existing.balanceApplied!==false;
+ const incomingShouldApply=incoming.affectBalance!==false;
+ let mergedBalanceApplied=existingApplied;
+ if(existingApplied){
+  if(existingIsOut){
+   if(incomingShouldApply&&dstAcc.balancePolicy!=='snapshot'){
+    const nextBal=dstAcc.balance+targetAmt;
+    if(!Number.isSafeInteger(nextBal))throw Error('Balance exceeds the supported precision.');
+    dstAcc.balance=nextBal;
+    dstAcc.updated=incoming.date;
+   }else{
+    mergedBalanceApplied=false;
+   }
+  }else{
+   if(incomingShouldApply&&srcAcc.balancePolicy!=='snapshot'){
+    const nextBal=srcAcc.balance-outAmt;
+    if(!Number.isSafeInteger(nextBal))throw Error('Balance exceeds the supported precision.');
+    srcAcc.balance=nextBal;
+    srcAcc.updated=incoming.date;
+   }else{
+    mergedBalanceApplied=false;
+   }
+  }
+ }
+ if(srcAcc.balancePolicy==='snapshot'||dstAcc.balancePolicy==='snapshot')mergedBalanceApplied=false;
+
+ const updated={
+  ...existing,
+  name:`Transfer: ${srcAcc.name} → ${dstAcc.name}`.slice(0,120),
+  kind:'transfer',
+  accountId:srcId,
+  targetId:dstId,
+  amount:transferAmt,
+  currency:srcAcc.currency,
+  targetAmount:targetAmt,
+  targetCurrency:dstAcc.currency,
+  category:'Transfer',
+  fxDate:n.fx.date,
+  fxSource:n.fx.source,
+  balanceApplied:mergedBalanceApplied,
+  sourceKeys:mergedKeys.length?mergedKeys:undefined
+ };
+ delete updated.splits;
+ n.transactions[idx]=updated;
+
+ // If outgoing included a bank fee (e.g. BI-Fast Rp 2.500), record fee as journal-only expense so net outflow reconciles without double-deducting srcAcc
+ if(feeAmt>0&&incoming.splitFee!==false){
+  const feeTx={
+   id:`fee-${existing.id}`.slice(0,80),
+   name:`Biaya Transfer (${srcAcc.name} → ${dstAcc.name})`.slice(0,120),
+   date:existingIsOut?existing.date:incoming.date,
+   kind:'expense',
+   amount:feeAmt,
+   currency:srcAcc.currency,
+   accountId:srcId,
+   category:'Biaya Finansial & Pajak',
+   source:'transfer-fee',
+   balanceApplied:false,
+   status:'posted',
+   reviewed:false,
+   hiddenFromReports:false,
+   tags:[]
+  };
+  if(!n.transactions.some(t=>t.id===feeTx.id))n.transactions.unshift(feeTx);
+ }
+
+ audit(n,'transfer.merged',existingId,before,updated);
+ E.validate(n);
+ return n;
+}
 function cardPayment(s,id,accountId,amount,at,newId){const n=copy(s),c=n.cards.find(c=>c.id===id),a=n.accounts.find(a=>a.id===accountId);if(!c||!a)throw Error('Card or account missing');if(a.balancePolicy==='snapshot')throw Error('Use a ledger account to record a payment; snapshot accounts already include observed settlements');const before={account:copy(a),card:copy(c),debt:copy(n.debts.find(d=>d.id===c.debtId))},details=E.payCard(n,id,accountId,amount,at);const t={id:newId,name:'Payment · '+c.name,kind:'transfer',paymentJournal:true,targetDebtId:c.debtId,amount:details.debit,currency:details.currency,accountId,category:'Credit card payment',date:at,cardId:id,cardAmount:amount,cardCurrency:details.cardCurrency,statementDueDate:c.dueDate,fxDate:n.fx.date,fxSource:n.fx.source,balanceApplied:true,debtApplied:true,ownerId:null,status:'posted',reviewed:false,hiddenFromReports:false,tags:[]};n.transactions.unshift(t);audit(n,'card.payment',newId,before,t);E.validate(n);return n;}
 function cardPurchase(s,id,accountId,amount,name,category,at,newId){const n=copy(s),c=n.cards.find(c=>c.id===id),a=n.accounts.find(a=>a.id===accountId),d=n.debts.find(d=>d.id===c?.debtId);if(!c||!a||!d||!Number.isSafeInteger(amount)||amount<=0||!text(name)||!name.trim()||!text(category,80)||!E.validDate(at))throw Error('Invalid card purchase');d.balance+=amount;const t={id:newId,name,kind:'expense',cardCharge:true,cardId:id,targetDebtId:d.id,amount,currency:d.currency,accountId,category,date:at,balanceApplied:false,debtApplied:true,ownerId:d.ownerId,status:'posted',reviewed:false,hiddenFromReports:false,tags:[]};n.transactions.unshift(t);audit(n,'card.purchase',newId,null,t);E.validate(n);return n;}
 function refund(s,id,amount,at,newId){const original=s.transactions.find(t=>t.id===id);if(!original)throw Error('Expense missing');if(original.cardCharge)throw Error('Card purchase refunds require card statement reconciliation in this release');const n=copy(s);E.applyTransaction(n,{id:newId,refundOf:id,name:'Refund · '+original.name,kind:'expense',accountId:original.accountId,date:at,amount,category:original.category,balanceApplied:original.balanceApplied!==false});return n;}
 function recurring(s,view=s.activeView){const groups=new Map();for(const t of F.scopedTransactions(s,view)){if(t.status!=='posted'||t.refundOf||t.kind==='transfer'||t.hiddenFromReports)continue;const key=[t.accountId,t.currency,t.kind,t.originalName||t.name].join('|');if(!groups.has(key))groups.set(key,[]);groups.get(key).push(t);}const result=[];for(const [key,rows] of groups){const dates=[...new Set(rows.map(t=>t.date))].sort();if(dates.length<3)continue;const recent=dates.slice(-6),gaps=recent.slice(1).map((d,i)=>Math.abs(E.dayDifference(d,recent[i])));const cadence=[[7,2,'weekly'],[30.4375,5,'monthly'],[365.25,15,'yearly']].find(([days,tolerance])=>gaps.every(g=>Math.abs(g-days)<=tolerance));if(!cadence)continue;const last=rows.filter(t=>t.date===dates.at(-1))[0],values=rows.map(t=>t.originalAmount||t.amount),average=Math.round(E.sum(values)/values.length);if(values.some(a=>Math.abs(a-average)>average*.15))continue;result.push({key,name:last.originalName||last.name,accountId:last.accountId,currency:last.currency,kind:last.kind,amount:average,cadence:cadence[2],monthlyAmount:Math.round(average*(cadence[2]==='weekly'?52/12:cadence[2]==='yearly'?1/12:1)),date:dates.at(-1),ownerId:F.transactionOwner(s,last),count:dates.length});}return result;}
 function acceptRecurring(s,key,id){const candidate=recurring(s,{owner:'all',includeShared:false}).find(r=>r.key===key);if(!candidate)throw Error('Recurring candidate missing');const n=copy(s);if(n.flows.some(f=>f.recurringKey===key))throw Error('Recurring plan already exists');const row={id,name:candidate.name,kind:candidate.kind,amount:candidate.monthlyAmount,day:Math.min(28,Number(candidate.date.slice(-2))),currency:candidate.currency,ownerId:candidate.ownerId,recurringKey:key};n.flows.push(row);audit(n,'recurring.accepted',id,null,row);E.validate(n);return n;}
-const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,removeRule,review,post,reconcile,policy,receiptMatches,attachReceipt,recurring,acceptRecurring,refund,cardPayment,cardPurchase};if(node)module.exports=api;else root.InveysOperations=api;
+const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,removeRule,review,post,reconcile,policy,receiptMatches,attachReceipt,mergeTransfer,recurring,acceptRecurring,refund,cardPayment,cardPurchase};if(node)module.exports=api;else root.InveysOperations=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
 </script>
@@ -13051,9 +13514,81 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
   let quickAccount='',quickText='',quickReply='';
   let drafts=[],stagedCaptureEntities={accounts:[],cards:[]},captureText='',captureStatus='',captureBusy=false,service={},telegramItems=[],museAnswer='',fxBusy=false,recorder=null,voiceRecognition=null;
 
+  async function computeFileHashes(file){
+    if(!file) return {};
+    if(file._hashes) return file._hashes;
+    const result={};
+    try{
+      let bytes=null;
+      if(typeof file.arrayBuffer==='function'){
+        bytes=new Uint8Array(await file.arrayBuffer());
+      }else if(typeof file.data==='string'&&file.data.length){
+        const raw=typeof Buffer!=='undefined'?Buffer.from(file.data,'base64'):Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+        bytes=new Uint8Array(raw);
+      }
+      if(bytes&&bytes.length&&typeof crypto!=='undefined'&&crypto.subtle&&typeof crypto.subtle.digest==='function'){
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        result.fileHash=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+      }
+    }catch{}
+    try{
+      const isImg=/^image\/(png|jpe?g|webp)$/i.test(file.type||'');
+      if(isImg&&typeof document!=='undefined'&&typeof Image!=='undefined'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'){
+        const blob=file instanceof Blob?file:(file.data?new Blob([Uint8Array.from(atob(file.data),c=>c.charCodeAt(0))],{type:file.type}):null);
+        if(blob){
+          const url=URL.createObjectURL(blob);
+          try{
+            const img=await new Promise((res,rej)=>{const el=new Image();el.onload=()=>res(el);el.onerror=rej;el.src=url;});
+            const canvas=document.createElement('canvas');
+            canvas.width=9;canvas.height=8;
+            const ctx=canvas.getContext&&canvas.getContext('2d');
+            if(ctx){
+              ctx.drawImage(img,0,0,9,8);
+              const px=ctx.getImageData(0,0,9,8).data;
+              let bits='';
+              for(let y=0;y<8;y++){
+                for(let x=0;x<8;x++){
+                  const i1=(y*9+x)*4,i2=(y*9+x+1)*4;
+                  const l1=0.299*px[i1]+0.587*px[i1+1]+0.114*px[i1+2];
+                  const l2=0.299*px[i2]+0.587*px[i2+1]+0.114*px[i2+2];
+                  bits+=l1>l2?'1':'0';
+                }
+              }
+              let hex='';
+              for(let i=0;i<64;i+=4)hex+=parseInt(bits.slice(i,i+4),2).toString(16);
+              if(/^[a-f0-9]{16}$/.test(hex))result.dHash=hex;
+            }
+          }finally{
+            try{URL.revokeObjectURL(url);}catch{}
+          }
+        }
+      }
+    }catch{}
+    file._hashes=result;
+    return result;
+  }
+
+  async function precheckFileDuplicate(file){
+    if(!file||!R.checkReceiptFileDuplicate) return null;
+    const hashes=await computeFileHashes(file);
+    if(!hashes.fileHash&&!hashes.dHash) return null;
+    const hit=R.checkReceiptFileDuplicate(state,hashes);
+    if(hit){
+      file._dupWarning=hit;
+      const msg=hit.tx
+        ? L(`⚠️ File "${file.name}" sudah pernah tercatat (${hit.tx.name} · ${hit.tx.date}). Anda bisa menghapusnya dari antrean agar hemat kuota AI.`,`⚠️ File "${file.name}" was already recorded (${hit.tx.name} · ${hit.tx.date}). Remove it from queue to save AI quota.`)
+        : L(`⚠️ File "${file.name}" sudah pernah dicatat lalu dihapus (${hit.reason}).`,`⚠️ File "${file.name}" was previously imported and deleted (${hit.reason}).`);
+      captureStatus=msg;
+      toast(msg);
+      render();
+    }
+    return hit;
+  }
+
   function captureAddFiles(fileList){
     if(!fileList||!fileList.length) return;
     let added=0;
+    const addedFiles=[];
     const existing=new Set(captureFiles.map(f=>`${f.name}-${f.size}`));
     for(let i=0;i<fileList.length;i++){
       const f=fileList[i];
@@ -13064,6 +13599,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       const key=`${f.name}-${f.size}`;
       if(!existing.has(key)){
         captureFiles.push(f);
+        addedFiles.push(f);
         existing.add(key);
         added++;
       }
@@ -13071,6 +13607,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     if(added>0){
       successToast(L(`${added} dokumen ditambahkan ke antrean ekstraksi.`,`${added} documents added to extraction queue.`));
       render();
+      addedFiles.forEach(f=>{void precheckFileDuplicate(f);});
     }
   }
 
@@ -13158,10 +13695,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
               ${captureFiles.map((f,idx)=>`
-                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid var(--border);">
+                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid ${f._dupWarning?'var(--danger,#ef4444)':'var(--border)'};">
                   <span>${f.name.endsWith('.pdf')?'📄':(f.name.endsWith('.csv')?'📊':'🖼️')}</span>
                   <b>${escape(f.name)}</b>
                   <small style="color:var(--muted);">${((f.size||1024)/1024).toFixed(0)} KB</small>
+                  ${f._dupWarning?`<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700" title="${escape(f._dupWarning.reason||'')}">⚠️ ${L('Sudah tercatat','Duplicate file')}</span>`:''}
                   <button type="button" data-action="capture-remove-file:${idx}" style="background:none;border:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:14px;font-weight:bold;line-height:1;" title="${L('Hapus dari antrean','Remove from queue')}">&times;</button>
                 </span>
               `).join('')}
@@ -13386,26 +13924,34 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         ${errorDrafts.length > 0 ? `<button type="button" class="btn-subtle" data-action="capture-jump-error" style="color:var(--danger,#ef4444);font-weight:700" title="${L('Lompat ke baris yang memiliki pesan error','Jump to row with error')}">⚠️ ${errorDrafts.length} ${L('Perlu Dilengkapi (Lompat)','Action Required (Jump)')}</button>` : ''}
       </div>
       ${drafts.map((d,i)=>{
-        const matches=R.duplicates(state,d);
         const item=diff ? diff.items[i] : null;
+        const matches=item ? item.duplicates : R.duplicates(state,d);
 
         // Apply tab filter if active
         if(draftFilter==='new' && item && item.status!=='new') return '';
         if(draftFilter==='exact' && item && item.status!=='exact_match') return '';
-        if(draftFilter==='duplicate' && item && item.status!=='potential_duplicate') return '';
-        if(draftFilter==='transfer' && item && item.status!=='transfer_counterpart' && d.kind!=='transfer') return '';
+        if(draftFilter==='duplicate' && item && !['potential_duplicate','receipt_match'].includes(item.status)) return '';
+        if(draftFilter==='transfer' && item && !['transfer_counterpart','merge_to_transfer'].includes(item.status) && d.kind!=='transfer') return '';
 
         const rowHasError = Boolean(d.errors && Object.keys(d.errors).length > 0);
         const otherAccounts = state.accounts.filter(a=>a.id!==d.accountId);
 
-        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact');
-        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact');
+        const mergeMatch = matches.find(m=>m.type==='merge_to_transfer');
+        const receiptMatch = matches.find(m=>m.type==='receipt_match' || m.type==='receipt_exact');
+        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact' || m.type==='merge_to_transfer');
+        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact' || m.type==='receipt_exact');
         const statusBadge = matches.length
-          ? (isTransferMatch
-              ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
-              : (isExact 
-                  ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
-                  : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`))
+          ? (mergeMatch
+              ? `<span class="badge blue" style="background:rgba(59,130,246,0.16);color:#2563eb;font-weight:700">⇄ ${L('Gabungkan Jadi Transfer','Merge Into Transfer')}${mergeMatch.feeAmount?` (+${L('Biaya','Fee')})`:''}</span>`
+              : (isTransferMatch
+                  ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
+                  : (receiptMatch && receiptMatch.type==='receipt_exact'
+                      ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Struk Sudah Tercatat','Receipt Already Recorded')}</span>`
+                      : (receiptMatch
+                          ? `<span class="badge orange" style="background:rgba(245,158,11,0.16);color:#d97706;font-weight:700">🧾 ${L('Cocok dengan Mutasi Bank','Matches Bank Entry')} (${receiptMatch.score||0}%)</span>`
+                          : (isExact 
+                              ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
+                              : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`)))))
           : `<span class="badge green" style="background:rgba(16,185,129,0.15);color:#10b981;font-weight:700">🟢 ${L('Transaksi Baru','New Record')}</span>`;
 
         const diffInspector = matches.length ? `
@@ -13417,15 +13963,27 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             ${matches.map(m=>{
               const tx = m.tx;
               if(!tx) return `<div class="draft-diff-match-row"><small>${escape(m.reason)}</small></div>`;
+              const txAcc = getAccount(tx.accountId);
               return `<div class="draft-diff-match-row">
                 <span class="diff-tx-date">📅 ${escape(tx.date)}</span>
                 <strong class="diff-tx-name">${user(tx.name)}</strong>
-                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, d.currency)}</span>
+                ${txAcc?`<span class="badge">${escape(txAcc.name)}</span>`:''}
+                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, tx.currency || d.currency)}</span>
                 <span class="badge">${escape(tx.category || 'Uncategorized')}</span>
-                <small style="color:var(--muted)">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-2 hari)','Nearby date')}</small>
+                <small style="color:var(--muted)">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-5 hari)','Nearby date')}</small>
               </div>`;
             }).join('')}
             <div class="draft-diff-inspector-actions">
+              ${mergeMatch && mergeMatch.tx ? `
+                <button type="button" class="btn btn-sm primary" data-action="capture-merge-transfer:${i}:${escape(mergeMatch.tx.id)}" title="${L('Ubah transaksi lama & mutasi ini menjadi 1 Transfer antar rekening tanpa pencatatan ganda','Promote existing transaction and this counterpart into 1 inter-account Transfer without double-counting')}">
+                  ⇄ ${L('Gabungkan Jadi 1 Transfer','Merge Into 1 Transfer')}${mergeMatch.feeAmount ? ` (+${L('Biaya','Fee')} ${money(mergeMatch.feeAmount, false, d.currency)})` : ''}
+                </button>
+              ` : ''}
+              ${receiptMatch && receiptMatch.type==='receipt_match' ? `
+                <button type="button" class="btn btn-sm primary" data-action="ops-receipt:${i}" title="${L('Tautkan struk ke transaksi bank/kartu ini tanpa membuat transaksi baru','Link receipt metadata to this bank/card transaction without creating a duplicate')}">
+                  🧾 ${L('Tautkan Struk ke Transaksi Ini','Link Receipt to This Transaction')}
+                </button>
+              ` : ''}
               <button type="button" class="btn btn-sm btn-subtle" data-action="capture-resolve-dup:${i}:skip" title="${L('Jangan impor mutasi ini agar saldo akun tidak bertambah/berkurang dua kali','Skip importing this row')}">
                 ${L('✕ Lewati / Jangan Impor (Disarankan)','✕ Skip / Don\'t Import (Recommended)')}
               </button>
@@ -13436,12 +13994,22 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           </div>
         ` : '';
 
+        const singleTransferHint = (!mergeMatch && d.suggestedTransfer && d.kind!=='transfer') ? `
+          <div class="draft-transfer-hint" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <small>⇄ <b>${L('Terdeteksi Transfer ke Akun Sendiri:','Detected Own-Account Transfer:')}</b> ${escape(d.suggestedTransfer.matchedAccountName)} <span style="color:var(--muted)">(${escape(d.suggestedTransfer.reason)})</span></small>
+            <button type="button" class="btn btn-sm" data-action="capture-apply-transfer:${i}">${L('⇄ Ubah Jadi Transfer','⇄ Convert to Transfer')}</button>
+          </div>
+        ` : '';
+
+        const hasReceiptLinks = OPS.receiptMatches(state,d,state.activeView,{crossAccount:true}).length > 0;
+
         return `<div class="draft-row ${rowHasError?'draft-row-has-error':''}" id="draft-row-${i}">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <label><input type="checkbox" data-draft="${i}" data-key="selected" ${d.selected?'checked':''}> ${L('Simpan baris','Save row')} ${i+1}</label>
-            ${OPS.receiptMatches(state,d).length?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
+            ${hasReceiptLinks?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
             ${statusBadge}
             ${d.kind==='transfer'?`<span class="badge blue">⇄ Transfer</span>`:''}
+            ${d.receiptNo?`<span class="badge">${L('Struk','Receipt')} #${escape(d.receiptNo)}</span>`:''}
             ${rowHasError?`<span class="badge danger" style="background:var(--danger,#ef4444);color:#fff;font-weight:700">⚠️ ${L('Perlu Dilengkapi','Action Required')}</span>`:''}
           </div>
           <div class="capture-controls">
@@ -13495,6 +14063,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             <input id="draft-duplicateReason-${i}" data-draft="${i}" data-key="duplicateReason" class="${d.errors?.duplicateReason?'field-invalid':''}" value="${escape(d.duplicateReason||'')}" maxlength="200" placeholder="${matches.length?L('Wajib diisi jika tetap ingin menyimpan baris terduplikasi','Required if keeping this duplicate record'):''}">
             ${d.errors?.duplicateReason?`<div class="inline-field-error" id="draft-err-duplicateReason-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.duplicateReason)}</span></div>`:''}
           </label>
+          ${singleTransferHint}
           ${diffInspector}
         </div>`;
       }).filter(Boolean).join('') || `<div class="empty" style="padding:24px;text-align:center">${L('Tidak ada baris pada filter ini. Pilih filter "Semua" untuk melihat seluruh mutasi.','No rows in this filter. Switch to "All" to view all records.')}</div>`}
@@ -13506,7 +14075,44 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       </div>
     </section>`;
   }
-  function draftText(text,source='text',inboxId=null,context=null){const detected=R.detectBankStatement?R.detectBankStatement(text):null;let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);if(!context&&detected){const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));if(m){a=m;captureAccount=m.id;}}if(!a)a=getAccount(captureAccount)||state.accounts[0];if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));const historical=context?context.historical:$('#capture-kind')?.value==='statement';let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:undefined,category:d.category||'Imported',affectBalance:!historical}));if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);draftFilter='all';drafts=parsed.map(d=>({...d,selected:!R.duplicates(state,d).length}));captureText=text;if(drafts.length){captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);}else{captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');}navigate('capture');}
+  function draftText(text,source='text',inboxId=null,context=null){
+    const detected=R.detectBankStatement?R.detectBankStatement(text):null;
+    let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);
+    if(!context&&detected){
+      const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];
+      const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));
+      if(m){a=m;captureAccount=m.id;}
+    }
+    if(!a)a=getAccount(captureAccount)||state.accounts[0];
+    if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));
+    const historical=context?context.historical:$('#capture-kind')?.value==='statement';
+    let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:d.sourceKey,category:d.category||'Imported',affectBalance:!historical}));
+    if(context?.fileHashes&&parsed.length===1){
+      if(context.fileHashes.fileHash)parsed[0].fileHash=context.fileHashes.fileHash;
+      if(context.fileHashes.dHash)parsed[0].dHash=context.fileHashes.dHash;
+    }
+    if(!inboxId&&R.assignRowFingerprints){
+      parsed=R.assignRowFingerprints(parsed,a.id);
+    }
+    if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);
+    if(R.inferSingleSideTransfer){
+      parsed=parsed.map(d=>{
+        if(d.kind==='transfer')return d;
+        const st=R.inferSingleSideTransfer(d,state);
+        return st?{...d,suggestedTransfer:st}:d;
+      });
+    }
+    draftFilter='all';
+    const preDiff=R.diffReconciliation?R.diffReconciliation(state,parsed,a.id):null;
+    drafts=parsed.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
+    captureText=text;
+    if(drafts.length){
+      captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);
+    }else{
+      captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');
+    }
+    navigate('capture');
+  }
   async function fileData(selectedFile){
     const f=selectedFile||$('#capture-file')?.files?.[0]||quickAttachment;
     if(!f)throw Error(L('Pilih file maksimal 8 MB','Choose a file up to 8 MB'));
@@ -13606,9 +14212,11 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         }
       }
 
-      if(d.sourceKey && next.transactions.some(t => t.sourceKey === d.sourceKey)){
-        d.errors = { name: L('Baris sumber ini sudah disimpan','This source row has already been saved') };
-        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber ini sudah pernah disimpan`,`Row #${idx+1}: This source row has already been saved`) };
+      const keyExistsIn=(st,k)=>st.operations?.tombstones?.includes(k)||st.transactions.some(t=>t.sourceKey===k||(t.sourceKeys||[]).includes(k)||(t.receipts||[]).some(r=>r.sourceKey===k||(r.fileHash&&`sha256:${r.fileHash}`===k)||(r.receiptNo&&`rcpt:${String(r.receiptNo).toLowerCase()}`===k)));
+      const hardKeys=[d.sourceKey&&!String(d.sourceKey).startsWith('fp:')?d.sourceKey:null,...(d.sourceKeys||[]).filter(k=>!String(k).startsWith('fp:')),d.fileHash?`sha256:${d.fileHash}`:null,d.receiptNo?`rcpt:${String(d.receiptNo).toLowerCase()}`:null].filter(Boolean);
+      if(hardKeys.some(k=>keyExistsIn(next,k))){
+        d.errors = { name: L('Baris sumber atau struk ini sudah disimpan','This source row or receipt has already been saved') };
+        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber atau struk ini sudah pernah disimpan`,`Row #${idx+1}: This source row or receipt has already been saved`) };
         break;
       }
 
@@ -13617,6 +14225,13 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         d.errors = { duplicateReason: L('Duplikasi potensial: masukkan alasan sebelum menyimpan','Potential duplicate: enter a reason before saving') };
         firstError = { idx, field: 'duplicateReason', message: L(`Baris #${idx+1}: Duplikasi potensial: masukkan alasan sebelum menyimpan`,`Row #${idx+1}: Potential duplicate: enter a reason before saving`) };
         break;
+      }
+      // If user explicitly provided a duplicateReason to confirm a separate real transaction with identical fields, advance the soft fp: occurrence suffix
+      if(d.sourceKey&&String(d.sourceKey).startsWith('fp:')&&String(d.duplicateReason||'').trim()&&keyExistsIn(next,d.sourceKey)){
+        const basePrefix=String(d.sourceKey).replace(/:\d+$/,'');
+        let seq=1;
+        while(keyExistsIn(next,`${basePrefix}:${seq}`))seq++;
+        d.sourceKey=`${basePrefix}:${seq}`;
       }
     }
 
@@ -13637,7 +14252,17 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
         }
       }
       const tx={id:uid(),name:d.name.trim().slice(0,120),date:d.date,kind:d.kind,amount:d.amount,accountId:d.accountId,currency:d.currency,category:d.kind==='transfer'?'Transfer':d.category,source:d.source,sourceKey:d.sourceKey,balanceApplied:d.affectBalance,duplicateReason:d.duplicateReason||''};
+      if(Array.isArray(d.sourceKeys)&&d.sourceKeys.length)tx.sourceKeys=d.sourceKeys.slice(0,10);
       if(d.kind==='transfer')tx.targetId=d.targetId;
+      if(d.fileHash||d.dHash||d.receiptNo||d.rrn||d.paymentHint){
+        const rec={text:d.name.trim().slice(0,2000),date:d.date,source:d.source||'capture'};
+        if(d.fileHash&&/^[a-f0-9]{64}$/i.test(d.fileHash))rec.fileHash=d.fileHash.toLowerCase();
+        if(d.dHash&&/^[a-f0-9]{16}$/i.test(d.dHash))rec.dHash=d.dHash.toLowerCase();
+        if(d.receiptNo)rec.receiptNo=String(d.receiptNo).slice(0,80);
+        if(d.rrn)rec.rrn=String(d.rrn).slice(0,64);
+        if(d.paymentHint)rec.paymentHint=String(d.paymentHint).slice(0,80);
+        tx.receipts=[rec];
+      }
       E.applyTransaction(next,tx);
     }
     E.validate(next);localStorage.setItem(storageKey,JSON.stringify(next));state=next;const ids=[...new Set(chosen.map(d=>d.inboxId).filter(x=>x!==null&&x!==undefined))].filter(id=>drafts.filter(d=>d.inboxId===id).every(d=>chosen.includes(d)||state.transactions.some(t=>t.sourceKey===d.sourceKey)));drafts=[];stagedCaptureEntities={accounts:[],cards:[]};captureText='';save();for(const id of ids)api('telegram/ack',{id}).catch(()=>toast(L('Tersimpan lokal; ack Telegram gagal. Baris sumber tetap dilindungi dari impor ulang.','Saved locally; Telegram acknowledgement failed. Source rows remain protected from reimport.')));
@@ -13674,7 +14299,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     if(name==='ops-policy'){const a=getAccount(id),mode=a.balancePolicy==='ledger'?'snapshot':'ledger';confirmAction(L('Ubah kebijakan saldo?','Change balance policy?'),L('Beralih ke snapshot mempertahankan saldo dan menjadikan jurnal terkait historis, termasuk kedua sisi transfer. Kembali ke ledger hanya memengaruhi catatan baru.','Switching to snapshot preserves balances and marks linked entries historical, including both sides of transfers. Returning to ledger affects new records only.'),()=>persistCorrection(OPS.policy(state,id,mode)));return;}
     if(name==='ops-balance'){const a=getAccount(id);openModal(L('Rekonsiliasi ','Reconcile ')+a.name,form(field(L('Saldo statement','Statement balance'),'balance',a.balance/100,'number','required')+field(L('Tanggal saldo','Balance date'),'date',date(),'date','required')+field(L('Sumber','Source'),'source',a.observed?.source||'Manual statement','text','required maxlength="120"'),'Save',L('Jurnal terkait akan menjadi historis. Selisih dicatat di riwayat, bukan sebagai income/expense.','Linked journal entries become historical. Differences enter change history, not income/expense.')),d=>{persistCorrection(OPS.reconcile(OPS.policy(state,id,'snapshot'),id,E.cents(d.balance),d.date,requireText(d.source)));successToast(L('Saldo berhasil direkonsiliasi.','Balance reconciled.'));});return;}
     if(name==='ops-recurring'){const c=OPS.recurring(state)[Number(id)];if(c)confirmAction(L('Tambah ke rencana bulanan?','Add to monthly plan?'),`${user(c.name)} · ${money(c.monthlyAmount,false,c.currency)}<p>${L('Ini mengubah baseline Forecast tanpa memindahkan uang.','This changes the Forecast baseline without moving money.')}</p>`,()=>persistCorrection(OPS.acceptRecurring(state,c.key,uid())));return;}
-    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d);openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name)}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
+    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d,state.activeView,{crossAccount:true});openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name+(getAccount(t.accountId)?' · '+getAccount(t.accountId).name:'')+(t.crossAccount?' ['+L('Lintas Akun','Cross-Account')+']':''))}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d,state.activeView,{crossAccount:true}));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
   }
 
   function integrations(){
@@ -14025,6 +14650,37 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       }
       break;
     }
+    case 'capture-merge-transfer':{
+      const idx = parseInt(id, 10);
+      const txId = extra;
+      if (!isNaN(idx) && drafts[idx] && txId) {
+        const d = drafts[idx];
+        persistCorrection(OPS.mergeTransfer(state, txId, d));
+        drafts.splice(idx, 1);
+        render();
+        successToast(L('Berhasil digabungkan menjadi 1 Transfer antar rekening tanpa pencatatan ganda.', 'Merged into 1 inter-account Transfer without double-counting.'));
+      }
+      break;
+    }
+    case 'capture-apply-transfer':{
+      const idx = parseInt(id, 10);
+      const d = !isNaN(idx) ? drafts[idx] : null;
+      if (d && d.suggestedTransfer) {
+        const st = d.suggestedTransfer;
+        d.kind = 'transfer';
+        d.accountId = st.accountId;
+        d.targetId = st.targetId;
+        d.category = 'Transfer';
+        delete d.suggestedTransfer;
+        if (d.errors) {
+          delete d.errors.targetId;
+          if (!Object.keys(d.errors).length) delete d.errors;
+        }
+        render();
+        toast(L(`Baris #${idx + 1} diubah menjadi Transfer Antar Akun (${st.matchedAccountName}).`, `Row #${idx + 1} converted to Inter-Account Transfer (${st.matchedAccountName}).`));
+      }
+      break;
+    }
     case 'capture-pair-transfers':{
       const beforeLen=drafts.length;
       drafts=R.pairTransferDrafts(drafts,state.accounts);
@@ -14285,7 +14941,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           }
         };
 
-        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai') => {
+        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai', fileMeta=null) => {
           let kind = d.kind || 'expense';
           let targetId = d.targetId || undefined;
           if(kind === 'transfer'){
@@ -14311,7 +14967,8 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
               targetId = undefined;
             }
           }
-          return {
+          const recMeta = R.extractReceiptMetadata ? R.extractReceiptMetadata(d.rawText || d.name || '') : {};
+          const row = {
             id: uid(),
             name: d.name,
             date: d.date || date(),
@@ -14322,15 +14979,24 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             accountId: targetAcc.id,
             targetId,
             source: 'ai-statement',
-            sourceKey: `${prefix}-${Date.now()}-${fi}-${i}`,
+            sourceKey: d.sourceKey || undefined,
             affectBalance: !historical,
             selected: true
           };
+          if(d.receiptNo || recMeta.receiptNo) row.receiptNo = d.receiptNo || recMeta.receiptNo;
+          if(d.rrn || recMeta.rrn) row.rrn = d.rrn || recMeta.rrn;
+          if(d.txTime || recMeta.txTime) row.txTime = d.txTime || recMeta.txTime;
+          if(d.paymentHint || recMeta.paymentHint) row.paymentHint = d.paymentHint || recMeta.paymentHint;
+          if(d.last4 || recMeta.last4) row.last4 = d.last4 || recMeta.last4;
+          if(fileMeta?.fileHash) row.fileHash = fileMeta.fileHash;
+          if(fileMeta?.dHash) row.dHash = fileMeta.dHash;
+          return row;
         };
 
         if(captureFiles.length>0){
           for(let fi=0;fi<captureFiles.length;fi++){
             const curObj=captureFiles[fi];
+            const fileHashes=await computeFileHashes(curObj);
             const file=await fileData(curObj);
             captureStatus=L(`Menganalisis dokumen (${fi+1}/${captureFiles.length}): ${file.name} dengan ${providerLabel}…`,`Analyzing document (${fi+1}/${captureFiles.length}): ${file.name} with ${providerLabel}…`);
             toast(captureStatus);
@@ -14352,7 +15018,8 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
             const srcName=result.bank||file.name||'Dokumen';
             if(!detectedSources.includes(srcName)) detectedSources.push(srcName);
 
-            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai'));
+            const singleFileMeta=result.drafts.length===1?fileHashes:null;
+            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai',singleFileMeta));
             aggregatedDrafts.push(...parsed);
           }
         }else if(gUrl){
@@ -14402,12 +15069,23 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
           break;
         }
 
+        if(R.assignRowFingerprints){
+          aggregatedDrafts=R.assignRowFingerprints(aggregatedDrafts);
+        }
         if(R.pairTransferDrafts&&aggregatedDrafts.length>1){
           aggregatedDrafts=R.pairTransferDrafts(aggregatedDrafts,state.accounts);
         }
+        if(R.inferSingleSideTransfer){
+          aggregatedDrafts=aggregatedDrafts.map(d=>{
+            if(d.kind==='transfer')return d;
+            const st=R.inferSingleSideTransfer(d,state);
+            return st?{...d,suggestedTransfer:st}:d;
+          });
+        }
         stagedCaptureEntities=nextStagedEntities;
         draftFilter='all';
-        drafts=aggregatedDrafts.map(d=>({...d,selected:!R.duplicates(state,d).length}));
+        const preDiff=R.diffReconciliation?R.diffReconciliation(state,aggregatedDrafts,a.id):null;
+        drafts=aggregatedDrafts.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
         captureFiles=[];
         captureGdriveUrl='';
         const fIn=$('#capture-file');
@@ -14436,9 +15114,12 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       toast(captureStatus);
       render();
       try{
-        const file=await fileData();
+        const rawFile=captureFiles[0]||$('#capture-file')?.files?.[0]||quickAttachment;
+        const fileHashes=await computeFileHashes(rawFile);
+        const file=await fileData(rawFile);
         const result=await api('extract',file);
-        draftText(result.text,'document');
+        const acc=getAccount($('#capture-account')?.value)||getAccount(captureAccount)||state.accounts[0];
+        draftText(result.text,'document',null,{accountId:acc?.id,historical:$('#capture-kind')?.value==='statement',fileHashes});
       }catch(err){
         captureStatus=err.message;
         toast(err.message);
@@ -14493,7 +15174,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
       break;
     }
   }}catch(e){captureStatus=e.message;toast(e.message);}}
-  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
+  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-merge-transfer','capture-apply-transfer','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
   document.addEventListener('change',e=>{
     const el=e.target;
     if(el.id==='capture-file'){captureAddFiles(el.files);}
@@ -15196,7 +15877,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     const veyBar=`<div class="vey-top-bar"><div class="vey-profile interactive" data-action="vey-poke" role="button" tabindex="0" title="${L('Klik untuk menyapa INVI!','Click to poke INVI!')}" aria-label="${L('Interaksi dengan INVI','Interact with INVI')}"><div class="vey-avatar-badge ${mascotMood}">${inviMascot(mascotMood,58)}</div><div class="vey-details"><div class="vey-name-row"><strong class="vey-title">INVI</strong><span class="vey-badge-role">Financial Copilot</span><span class="vey-live-badge ${aiBusy?'busy':'ready'}"><span class="vey-live-pulse"></span>${aiBusy?L('Berpikir…','Thinking…'):L('Aktif','Ready')}</span></div><span class="vey-engine-chip">${L('Engine: ','Engine: ')}<b>${aiProviderBadge(state.assistant.provider)}</b></span></div></div><div class="vey-bar-tools"><button type="button" class="vey-tool-btn" data-action="invi-showcase" title="${L('Buka Studio Karakter INVI','Open INVI Mascot Studio')}">✨</button><button type="button" class="vey-tool-btn ${veySoundEnabled?'active':''}" data-action="vey-toggle-sound" title="${veySoundEnabled?L('Efek Suara: Aktif','Sound: On'):L('Efek Suara: Bisu','Sound: Muted')}">${veySoundEnabled?'🔔':'🔕'}</button><button type="button" class="vey-tool-btn" data-action="quick-new-chat" title="${L('Percakapan baru','New conversation')}">${icon('plus')}</button><button type="button" class="vey-tool-btn" data-action="quick-ai-settings" title="${L('Pengaturan AI & Model','AI Settings')}">${icon('settings')}</button><button type="button" class="vey-tool-btn vey-dismiss-btn" data-action="invi-minimize" title="${L('Sembunyikan INVI','Hide INVI')}" aria-label="${L('Sembunyikan INVI','Hide INVI')}">✕</button></div></div>`;
     const starters=CHAT.history(state).length===0?`<div class="quick-starters"><button type="button" class="quick-starter-pill" data-starter="${L('Berapa total kekayaan bersih saya saat ini?','What is my current net worth?')}">💡 ${L('Kekayaan Bersih','Net Worth')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Berapa sisa kapasitas kas saya bulan ini?','How much available cash flow do I have this month?')}">📈 ${L('Arus Kas Bulan Ini','Cash Flow')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Bagaimana progres pencapaian target tabungan saya?','How are my savings goals progressing?')}">🎯 ${L('Target Tabungan','Goal Progress')}</button></div>`:'';
     const speechHtml=veySpeech?`<div class="vey-speech-bubble" role="status" aria-live="polite"><div class="vey-bubble-arrow"></div><div class="vey-bubble-content"><span class="vey-bubble-icon">${mascotMood==='love'?'💖':(mascotMood==='wink'?'✨':(mascotMood==='celebrate'?'🎉':'💬'))}</span><div class="vey-bubble-text">${escape(veySpeech)}</div><button type="button" class="vey-bubble-close" data-action="vey-dismiss-speech" aria-label="${L('Tutup pesan INVI','Dismiss INVI message')}">✕</button></div></div>`:'';
-    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="sparkle-star">✧</span><div class="sparkle-ring"></div></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small></span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">✨ ${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('capture')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('capture')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('copilot')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('copilot')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn" data-page="copilot" style="margin-top:4px">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
+    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="sparkle-star">✧</span><div class="sparkle-ring"></div></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small>${quickAttachment._dupWarning?` <span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">⚠️ ${L('Sudah tercatat','Duplicate file')}</span>`:''}</span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">✨ ${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('capture')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('capture')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('copilot')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('copilot')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn" data-page="copilot" style="margin-top:4px">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
   }
   function quickChooseFile(file){
     if(!file)return;
@@ -15206,6 +15887,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     quickAttachment=file;quickAttachmentGeneration++;quickMinimized=false;
     const pop=$('.quick-popover');if(pop&&pop.open)pop.open=false;
     render();
+    void precheckFileDuplicate(file);
   }
   async function quickExtract(){
     if(quickFileBusy)return;
@@ -15213,7 +15895,7 @@ const api={migrate,validate,audit,applyRules,preview,retroactive,saveRule,remove
     if(!file||!account){toast(L('Pilih lampiran dan akun melalui + terlebih dahulu.','Choose an attachment and recording account via + first.'));return;}
     if(drafts.length){toast(L('Simpan atau buang draft terlebih dahulu.','Save or discard drafts first.'));return;}
     quickFileBusy=true;render();
-    try{const payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement'});}
+    try{const fileHashes=await computeFileHashes(file),payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement',fileHashes});}
     catch(error){if(generation===quickAttachmentGeneration){quickReply=escape(error.message);render();}}
     finally{if(generation===quickAttachmentGeneration){quickFileBusy=false;render();}}
   }

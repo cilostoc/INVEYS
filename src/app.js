@@ -2178,9 +2178,81 @@
   let quickAccount='',quickText='',quickReply='';
   let drafts=[],stagedCaptureEntities={accounts:[],cards:[]},captureText='',captureStatus='',captureBusy=false,service={},telegramItems=[],museAnswer='',fxBusy=false,recorder=null,voiceRecognition=null;
 
+  async function computeFileHashes(file){
+    if(!file) return {};
+    if(file._hashes) return file._hashes;
+    const result={};
+    try{
+      let bytes=null;
+      if(typeof file.arrayBuffer==='function'){
+        bytes=new Uint8Array(await file.arrayBuffer());
+      }else if(typeof file.data==='string'&&file.data.length){
+        const raw=typeof Buffer!=='undefined'?Buffer.from(file.data,'base64'):Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+        bytes=new Uint8Array(raw);
+      }
+      if(bytes&&bytes.length&&typeof crypto!=='undefined'&&crypto.subtle&&typeof crypto.subtle.digest==='function'){
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        result.fileHash=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+      }
+    }catch{}
+    try{
+      const isImg=/^image\/(png|jpe?g|webp)$/i.test(file.type||'');
+      if(isImg&&typeof document!=='undefined'&&typeof Image!=='undefined'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'){
+        const blob=file instanceof Blob?file:(file.data?new Blob([Uint8Array.from(atob(file.data),c=>c.charCodeAt(0))],{type:file.type}):null);
+        if(blob){
+          const url=URL.createObjectURL(blob);
+          try{
+            const img=await new Promise((res,rej)=>{const el=new Image();el.onload=()=>res(el);el.onerror=rej;el.src=url;});
+            const canvas=document.createElement('canvas');
+            canvas.width=9;canvas.height=8;
+            const ctx=canvas.getContext&&canvas.getContext('2d');
+            if(ctx){
+              ctx.drawImage(img,0,0,9,8);
+              const px=ctx.getImageData(0,0,9,8).data;
+              let bits='';
+              for(let y=0;y<8;y++){
+                for(let x=0;x<8;x++){
+                  const i1=(y*9+x)*4,i2=(y*9+x+1)*4;
+                  const l1=0.299*px[i1]+0.587*px[i1+1]+0.114*px[i1+2];
+                  const l2=0.299*px[i2]+0.587*px[i2+1]+0.114*px[i2+2];
+                  bits+=l1>l2?'1':'0';
+                }
+              }
+              let hex='';
+              for(let i=0;i<64;i+=4)hex+=parseInt(bits.slice(i,i+4),2).toString(16);
+              if(/^[a-f0-9]{16}$/.test(hex))result.dHash=hex;
+            }
+          }finally{
+            try{URL.revokeObjectURL(url);}catch{}
+          }
+        }
+      }
+    }catch{}
+    file._hashes=result;
+    return result;
+  }
+
+  async function precheckFileDuplicate(file){
+    if(!file||!R.checkReceiptFileDuplicate) return null;
+    const hashes=await computeFileHashes(file);
+    if(!hashes.fileHash&&!hashes.dHash) return null;
+    const hit=R.checkReceiptFileDuplicate(state,hashes);
+    if(hit){
+      file._dupWarning=hit;
+      const msg=hit.tx
+        ? L(`⚠️ File "${file.name}" sudah pernah tercatat (${hit.tx.name} · ${hit.tx.date}). Anda bisa menghapusnya dari antrean agar hemat kuota AI.`,`⚠️ File "${file.name}" was already recorded (${hit.tx.name} · ${hit.tx.date}). Remove it from queue to save AI quota.`)
+        : L(`⚠️ File "${file.name}" sudah pernah dicatat lalu dihapus (${hit.reason}).`,`⚠️ File "${file.name}" was previously imported and deleted (${hit.reason}).`);
+      captureStatus=msg;
+      toast(msg);
+      render();
+    }
+    return hit;
+  }
+
   function captureAddFiles(fileList){
     if(!fileList||!fileList.length) return;
     let added=0;
+    const addedFiles=[];
     const existing=new Set(captureFiles.map(f=>`${f.name}-${f.size}`));
     for(let i=0;i<fileList.length;i++){
       const f=fileList[i];
@@ -2191,6 +2263,7 @@
       const key=`${f.name}-${f.size}`;
       if(!existing.has(key)){
         captureFiles.push(f);
+        addedFiles.push(f);
         existing.add(key);
         added++;
       }
@@ -2198,6 +2271,7 @@
     if(added>0){
       successToast(L(`${added} dokumen ditambahkan ke antrean ekstraksi.`,`${added} documents added to extraction queue.`));
       render();
+      addedFiles.forEach(f=>{void precheckFileDuplicate(f);});
     }
   }
 
@@ -2285,10 +2359,11 @@
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
               ${captureFiles.map((f,idx)=>`
-                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid var(--border);">
+                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid ${f._dupWarning?'var(--danger,#ef4444)':'var(--border)'};">
                   <span>${f.name.endsWith('.pdf')?'📄':(f.name.endsWith('.csv')?'📊':'🖼️')}</span>
                   <b>${escape(f.name)}</b>
                   <small style="color:var(--muted);">${((f.size||1024)/1024).toFixed(0)} KB</small>
+                  ${f._dupWarning?`<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700" title="${escape(f._dupWarning.reason||'')}">⚠️ ${L('Sudah tercatat','Duplicate file')}</span>`:''}
                   <button type="button" data-action="capture-remove-file:${idx}" style="background:none;border:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:14px;font-weight:bold;line-height:1;" title="${L('Hapus dari antrean','Remove from queue')}">&times;</button>
                 </span>
               `).join('')}
@@ -2513,26 +2588,34 @@
         ${errorDrafts.length > 0 ? `<button type="button" class="btn-subtle" data-action="capture-jump-error" style="color:var(--danger,#ef4444);font-weight:700" title="${L('Lompat ke baris yang memiliki pesan error','Jump to row with error')}">⚠️ ${errorDrafts.length} ${L('Perlu Dilengkapi (Lompat)','Action Required (Jump)')}</button>` : ''}
       </div>
       ${drafts.map((d,i)=>{
-        const matches=R.duplicates(state,d);
         const item=diff ? diff.items[i] : null;
+        const matches=item ? item.duplicates : R.duplicates(state,d);
 
         // Apply tab filter if active
         if(draftFilter==='new' && item && item.status!=='new') return '';
         if(draftFilter==='exact' && item && item.status!=='exact_match') return '';
-        if(draftFilter==='duplicate' && item && item.status!=='potential_duplicate') return '';
-        if(draftFilter==='transfer' && item && item.status!=='transfer_counterpart' && d.kind!=='transfer') return '';
+        if(draftFilter==='duplicate' && item && !['potential_duplicate','receipt_match'].includes(item.status)) return '';
+        if(draftFilter==='transfer' && item && !['transfer_counterpart','merge_to_transfer'].includes(item.status) && d.kind!=='transfer') return '';
 
         const rowHasError = Boolean(d.errors && Object.keys(d.errors).length > 0);
         const otherAccounts = state.accounts.filter(a=>a.id!==d.accountId);
 
-        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact');
-        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact');
+        const mergeMatch = matches.find(m=>m.type==='merge_to_transfer');
+        const receiptMatch = matches.find(m=>m.type==='receipt_match' || m.type==='receipt_exact');
+        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact' || m.type==='merge_to_transfer');
+        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact' || m.type==='receipt_exact');
         const statusBadge = matches.length
-          ? (isTransferMatch
-              ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
-              : (isExact 
-                  ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
-                  : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`))
+          ? (mergeMatch
+              ? `<span class="badge blue" style="background:rgba(59,130,246,0.16);color:#2563eb;font-weight:700">⇄ ${L('Gabungkan Jadi Transfer','Merge Into Transfer')}${mergeMatch.feeAmount?` (+${L('Biaya','Fee')})`:''}</span>`
+              : (isTransferMatch
+                  ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
+                  : (receiptMatch && receiptMatch.type==='receipt_exact'
+                      ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Struk Sudah Tercatat','Receipt Already Recorded')}</span>`
+                      : (receiptMatch
+                          ? `<span class="badge orange" style="background:rgba(245,158,11,0.16);color:#d97706;font-weight:700">🧾 ${L('Cocok dengan Mutasi Bank','Matches Bank Entry')} (${receiptMatch.score||0}%)</span>`
+                          : (isExact 
+                              ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
+                              : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`)))))
           : `<span class="badge green" style="background:rgba(16,185,129,0.15);color:#10b981;font-weight:700">🟢 ${L('Transaksi Baru','New Record')}</span>`;
 
         const diffInspector = matches.length ? `
@@ -2544,15 +2627,27 @@
             ${matches.map(m=>{
               const tx = m.tx;
               if(!tx) return `<div class="draft-diff-match-row"><small>${escape(m.reason)}</small></div>`;
+              const txAcc = getAccount(tx.accountId);
               return `<div class="draft-diff-match-row">
                 <span class="diff-tx-date">📅 ${escape(tx.date)}</span>
                 <strong class="diff-tx-name">${user(tx.name)}</strong>
-                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, d.currency)}</span>
+                ${txAcc?`<span class="badge">${escape(txAcc.name)}</span>`:''}
+                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, tx.currency || d.currency)}</span>
                 <span class="badge">${escape(tx.category || 'Uncategorized')}</span>
-                <small style="color:var(--muted)">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-2 hari)','Nearby date')}</small>
+                <small style="color:var(--muted)">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-5 hari)','Nearby date')}</small>
               </div>`;
             }).join('')}
             <div class="draft-diff-inspector-actions">
+              ${mergeMatch && mergeMatch.tx ? `
+                <button type="button" class="btn btn-sm primary" data-action="capture-merge-transfer:${i}:${escape(mergeMatch.tx.id)}" title="${L('Ubah transaksi lama & mutasi ini menjadi 1 Transfer antar rekening tanpa pencatatan ganda','Promote existing transaction and this counterpart into 1 inter-account Transfer without double-counting')}">
+                  ⇄ ${L('Gabungkan Jadi 1 Transfer','Merge Into 1 Transfer')}${mergeMatch.feeAmount ? ` (+${L('Biaya','Fee')} ${money(mergeMatch.feeAmount, false, d.currency)})` : ''}
+                </button>
+              ` : ''}
+              ${receiptMatch && receiptMatch.type==='receipt_match' ? `
+                <button type="button" class="btn btn-sm primary" data-action="ops-receipt:${i}" title="${L('Tautkan struk ke transaksi bank/kartu ini tanpa membuat transaksi baru','Link receipt metadata to this bank/card transaction without creating a duplicate')}">
+                  🧾 ${L('Tautkan Struk ke Transaksi Ini','Link Receipt to This Transaction')}
+                </button>
+              ` : ''}
               <button type="button" class="btn btn-sm btn-subtle" data-action="capture-resolve-dup:${i}:skip" title="${L('Jangan impor mutasi ini agar saldo akun tidak bertambah/berkurang dua kali','Skip importing this row')}">
                 ${L('✕ Lewati / Jangan Impor (Disarankan)','✕ Skip / Don\'t Import (Recommended)')}
               </button>
@@ -2563,12 +2658,22 @@
           </div>
         ` : '';
 
+        const singleTransferHint = (!mergeMatch && d.suggestedTransfer && d.kind!=='transfer') ? `
+          <div class="draft-transfer-hint" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <small>⇄ <b>${L('Terdeteksi Transfer ke Akun Sendiri:','Detected Own-Account Transfer:')}</b> ${escape(d.suggestedTransfer.matchedAccountName)} <span style="color:var(--muted)">(${escape(d.suggestedTransfer.reason)})</span></small>
+            <button type="button" class="btn btn-sm" data-action="capture-apply-transfer:${i}">${L('⇄ Ubah Jadi Transfer','⇄ Convert to Transfer')}</button>
+          </div>
+        ` : '';
+
+        const hasReceiptLinks = OPS.receiptMatches(state,d,state.activeView,{crossAccount:true}).length > 0;
+
         return `<div class="draft-row ${rowHasError?'draft-row-has-error':''}" id="draft-row-${i}">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <label><input type="checkbox" data-draft="${i}" data-key="selected" ${d.selected?'checked':''}> ${L('Simpan baris','Save row')} ${i+1}</label>
-            ${OPS.receiptMatches(state,d).length?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
+            ${hasReceiptLinks?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
             ${statusBadge}
             ${d.kind==='transfer'?`<span class="badge blue">⇄ Transfer</span>`:''}
+            ${d.receiptNo?`<span class="badge">${L('Struk','Receipt')} #${escape(d.receiptNo)}</span>`:''}
             ${rowHasError?`<span class="badge danger" style="background:var(--danger,#ef4444);color:#fff;font-weight:700">⚠️ ${L('Perlu Dilengkapi','Action Required')}</span>`:''}
           </div>
           <div class="capture-controls">
@@ -2622,6 +2727,7 @@
             <input id="draft-duplicateReason-${i}" data-draft="${i}" data-key="duplicateReason" class="${d.errors?.duplicateReason?'field-invalid':''}" value="${escape(d.duplicateReason||'')}" maxlength="200" placeholder="${matches.length?L('Wajib diisi jika tetap ingin menyimpan baris terduplikasi','Required if keeping this duplicate record'):''}">
             ${d.errors?.duplicateReason?`<div class="inline-field-error" id="draft-err-duplicateReason-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.duplicateReason)}</span></div>`:''}
           </label>
+          ${singleTransferHint}
           ${diffInspector}
         </div>`;
       }).filter(Boolean).join('') || `<div class="empty" style="padding:24px;text-align:center">${L('Tidak ada baris pada filter ini. Pilih filter "Semua" untuk melihat seluruh mutasi.','No rows in this filter. Switch to "All" to view all records.')}</div>`}
@@ -2633,7 +2739,44 @@
       </div>
     </section>`;
   }
-  function draftText(text,source='text',inboxId=null,context=null){const detected=R.detectBankStatement?R.detectBankStatement(text):null;let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);if(!context&&detected){const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));if(m){a=m;captureAccount=m.id;}}if(!a)a=getAccount(captureAccount)||state.accounts[0];if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));const historical=context?context.historical:$('#capture-kind')?.value==='statement';let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:undefined,category:d.category||'Imported',affectBalance:!historical}));if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);draftFilter='all';drafts=parsed.map(d=>({...d,selected:!R.duplicates(state,d).length}));captureText=text;if(drafts.length){captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);}else{captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');}navigate('capture');}
+  function draftText(text,source='text',inboxId=null,context=null){
+    const detected=R.detectBankStatement?R.detectBankStatement(text):null;
+    let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);
+    if(!context&&detected){
+      const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];
+      const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));
+      if(m){a=m;captureAccount=m.id;}
+    }
+    if(!a)a=getAccount(captureAccount)||state.accounts[0];
+    if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));
+    const historical=context?context.historical:$('#capture-kind')?.value==='statement';
+    let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:d.sourceKey,category:d.category||'Imported',affectBalance:!historical}));
+    if(context?.fileHashes&&parsed.length===1){
+      if(context.fileHashes.fileHash)parsed[0].fileHash=context.fileHashes.fileHash;
+      if(context.fileHashes.dHash)parsed[0].dHash=context.fileHashes.dHash;
+    }
+    if(!inboxId&&R.assignRowFingerprints){
+      parsed=R.assignRowFingerprints(parsed,a.id);
+    }
+    if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);
+    if(R.inferSingleSideTransfer){
+      parsed=parsed.map(d=>{
+        if(d.kind==='transfer')return d;
+        const st=R.inferSingleSideTransfer(d,state);
+        return st?{...d,suggestedTransfer:st}:d;
+      });
+    }
+    draftFilter='all';
+    const preDiff=R.diffReconciliation?R.diffReconciliation(state,parsed,a.id):null;
+    drafts=parsed.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
+    captureText=text;
+    if(drafts.length){
+      captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);
+    }else{
+      captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');
+    }
+    navigate('capture');
+  }
   async function fileData(selectedFile){
     const f=selectedFile||$('#capture-file')?.files?.[0]||quickAttachment;
     if(!f)throw Error(L('Pilih file maksimal 8 MB','Choose a file up to 8 MB'));
@@ -2733,9 +2876,11 @@
         }
       }
 
-      if(d.sourceKey && next.transactions.some(t => t.sourceKey === d.sourceKey)){
-        d.errors = { name: L('Baris sumber ini sudah disimpan','This source row has already been saved') };
-        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber ini sudah pernah disimpan`,`Row #${idx+1}: This source row has already been saved`) };
+      const keyExistsIn=(st,k)=>st.operations?.tombstones?.includes(k)||st.transactions.some(t=>t.sourceKey===k||(t.sourceKeys||[]).includes(k)||(t.receipts||[]).some(r=>r.sourceKey===k||(r.fileHash&&`sha256:${r.fileHash}`===k)||(r.receiptNo&&`rcpt:${String(r.receiptNo).toLowerCase()}`===k)));
+      const hardKeys=[d.sourceKey&&!String(d.sourceKey).startsWith('fp:')?d.sourceKey:null,...(d.sourceKeys||[]).filter(k=>!String(k).startsWith('fp:')),d.fileHash?`sha256:${d.fileHash}`:null,d.receiptNo?`rcpt:${String(d.receiptNo).toLowerCase()}`:null].filter(Boolean);
+      if(hardKeys.some(k=>keyExistsIn(next,k))){
+        d.errors = { name: L('Baris sumber atau struk ini sudah disimpan','This source row or receipt has already been saved') };
+        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber atau struk ini sudah pernah disimpan`,`Row #${idx+1}: This source row or receipt has already been saved`) };
         break;
       }
 
@@ -2744,6 +2889,13 @@
         d.errors = { duplicateReason: L('Duplikasi potensial: masukkan alasan sebelum menyimpan','Potential duplicate: enter a reason before saving') };
         firstError = { idx, field: 'duplicateReason', message: L(`Baris #${idx+1}: Duplikasi potensial: masukkan alasan sebelum menyimpan`,`Row #${idx+1}: Potential duplicate: enter a reason before saving`) };
         break;
+      }
+      // If user explicitly provided a duplicateReason to confirm a separate real transaction with identical fields, advance the soft fp: occurrence suffix
+      if(d.sourceKey&&String(d.sourceKey).startsWith('fp:')&&String(d.duplicateReason||'').trim()&&keyExistsIn(next,d.sourceKey)){
+        const basePrefix=String(d.sourceKey).replace(/:\d+$/,'');
+        let seq=1;
+        while(keyExistsIn(next,`${basePrefix}:${seq}`))seq++;
+        d.sourceKey=`${basePrefix}:${seq}`;
       }
     }
 
@@ -2764,7 +2916,17 @@
         }
       }
       const tx={id:uid(),name:d.name.trim().slice(0,120),date:d.date,kind:d.kind,amount:d.amount,accountId:d.accountId,currency:d.currency,category:d.kind==='transfer'?'Transfer':d.category,source:d.source,sourceKey:d.sourceKey,balanceApplied:d.affectBalance,duplicateReason:d.duplicateReason||''};
+      if(Array.isArray(d.sourceKeys)&&d.sourceKeys.length)tx.sourceKeys=d.sourceKeys.slice(0,10);
       if(d.kind==='transfer')tx.targetId=d.targetId;
+      if(d.fileHash||d.dHash||d.receiptNo||d.rrn||d.paymentHint){
+        const rec={text:d.name.trim().slice(0,2000),date:d.date,source:d.source||'capture'};
+        if(d.fileHash&&/^[a-f0-9]{64}$/i.test(d.fileHash))rec.fileHash=d.fileHash.toLowerCase();
+        if(d.dHash&&/^[a-f0-9]{16}$/i.test(d.dHash))rec.dHash=d.dHash.toLowerCase();
+        if(d.receiptNo)rec.receiptNo=String(d.receiptNo).slice(0,80);
+        if(d.rrn)rec.rrn=String(d.rrn).slice(0,64);
+        if(d.paymentHint)rec.paymentHint=String(d.paymentHint).slice(0,80);
+        tx.receipts=[rec];
+      }
       E.applyTransaction(next,tx);
     }
     E.validate(next);localStorage.setItem(storageKey,JSON.stringify(next));state=next;const ids=[...new Set(chosen.map(d=>d.inboxId).filter(x=>x!==null&&x!==undefined))].filter(id=>drafts.filter(d=>d.inboxId===id).every(d=>chosen.includes(d)||state.transactions.some(t=>t.sourceKey===d.sourceKey)));drafts=[];stagedCaptureEntities={accounts:[],cards:[]};captureText='';save();for(const id of ids)api('telegram/ack',{id}).catch(()=>toast(L('Tersimpan lokal; ack Telegram gagal. Baris sumber tetap dilindungi dari impor ulang.','Saved locally; Telegram acknowledgement failed. Source rows remain protected from reimport.')));
@@ -2801,7 +2963,7 @@
     if(name==='ops-policy'){const a=getAccount(id),mode=a.balancePolicy==='ledger'?'snapshot':'ledger';confirmAction(L('Ubah kebijakan saldo?','Change balance policy?'),L('Beralih ke snapshot mempertahankan saldo dan menjadikan jurnal terkait historis, termasuk kedua sisi transfer. Kembali ke ledger hanya memengaruhi catatan baru.','Switching to snapshot preserves balances and marks linked entries historical, including both sides of transfers. Returning to ledger affects new records only.'),()=>persistCorrection(OPS.policy(state,id,mode)));return;}
     if(name==='ops-balance'){const a=getAccount(id);openModal(L('Rekonsiliasi ','Reconcile ')+a.name,form(field(L('Saldo statement','Statement balance'),'balance',a.balance/100,'number','required')+field(L('Tanggal saldo','Balance date'),'date',date(),'date','required')+field(L('Sumber','Source'),'source',a.observed?.source||'Manual statement','text','required maxlength="120"'),'Save',L('Jurnal terkait akan menjadi historis. Selisih dicatat di riwayat, bukan sebagai income/expense.','Linked journal entries become historical. Differences enter change history, not income/expense.')),d=>{persistCorrection(OPS.reconcile(OPS.policy(state,id,'snapshot'),id,E.cents(d.balance),d.date,requireText(d.source)));successToast(L('Saldo berhasil direkonsiliasi.','Balance reconciled.'));});return;}
     if(name==='ops-recurring'){const c=OPS.recurring(state)[Number(id)];if(c)confirmAction(L('Tambah ke rencana bulanan?','Add to monthly plan?'),`${user(c.name)} · ${money(c.monthlyAmount,false,c.currency)}<p>${L('Ini mengubah baseline Forecast tanpa memindahkan uang.','This changes the Forecast baseline without moving money.')}</p>`,()=>persistCorrection(OPS.acceptRecurring(state,c.key,uid())));return;}
-    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d);openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name)}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
+    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d,state.activeView,{crossAccount:true});openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name+(getAccount(t.accountId)?' · '+getAccount(t.accountId).name:'')+(t.crossAccount?' ['+L('Lintas Akun','Cross-Account')+']':''))}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d,state.activeView,{crossAccount:true}));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
   }
 
   function integrations(){
@@ -3152,6 +3314,37 @@
       }
       break;
     }
+    case 'capture-merge-transfer':{
+      const idx = parseInt(id, 10);
+      const txId = extra;
+      if (!isNaN(idx) && drafts[idx] && txId) {
+        const d = drafts[idx];
+        persistCorrection(OPS.mergeTransfer(state, txId, d));
+        drafts.splice(idx, 1);
+        render();
+        successToast(L('Berhasil digabungkan menjadi 1 Transfer antar rekening tanpa pencatatan ganda.', 'Merged into 1 inter-account Transfer without double-counting.'));
+      }
+      break;
+    }
+    case 'capture-apply-transfer':{
+      const idx = parseInt(id, 10);
+      const d = !isNaN(idx) ? drafts[idx] : null;
+      if (d && d.suggestedTransfer) {
+        const st = d.suggestedTransfer;
+        d.kind = 'transfer';
+        d.accountId = st.accountId;
+        d.targetId = st.targetId;
+        d.category = 'Transfer';
+        delete d.suggestedTransfer;
+        if (d.errors) {
+          delete d.errors.targetId;
+          if (!Object.keys(d.errors).length) delete d.errors;
+        }
+        render();
+        toast(L(`Baris #${idx + 1} diubah menjadi Transfer Antar Akun (${st.matchedAccountName}).`, `Row #${idx + 1} converted to Inter-Account Transfer (${st.matchedAccountName}).`));
+      }
+      break;
+    }
     case 'capture-pair-transfers':{
       const beforeLen=drafts.length;
       drafts=R.pairTransferDrafts(drafts,state.accounts);
@@ -3412,7 +3605,7 @@
           }
         };
 
-        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai') => {
+        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai', fileMeta=null) => {
           let kind = d.kind || 'expense';
           let targetId = d.targetId || undefined;
           if(kind === 'transfer'){
@@ -3438,7 +3631,8 @@
               targetId = undefined;
             }
           }
-          return {
+          const recMeta = R.extractReceiptMetadata ? R.extractReceiptMetadata(d.rawText || d.name || '') : {};
+          const row = {
             id: uid(),
             name: d.name,
             date: d.date || date(),
@@ -3449,15 +3643,24 @@
             accountId: targetAcc.id,
             targetId,
             source: 'ai-statement',
-            sourceKey: `${prefix}-${Date.now()}-${fi}-${i}`,
+            sourceKey: d.sourceKey || undefined,
             affectBalance: !historical,
             selected: true
           };
+          if(d.receiptNo || recMeta.receiptNo) row.receiptNo = d.receiptNo || recMeta.receiptNo;
+          if(d.rrn || recMeta.rrn) row.rrn = d.rrn || recMeta.rrn;
+          if(d.txTime || recMeta.txTime) row.txTime = d.txTime || recMeta.txTime;
+          if(d.paymentHint || recMeta.paymentHint) row.paymentHint = d.paymentHint || recMeta.paymentHint;
+          if(d.last4 || recMeta.last4) row.last4 = d.last4 || recMeta.last4;
+          if(fileMeta?.fileHash) row.fileHash = fileMeta.fileHash;
+          if(fileMeta?.dHash) row.dHash = fileMeta.dHash;
+          return row;
         };
 
         if(captureFiles.length>0){
           for(let fi=0;fi<captureFiles.length;fi++){
             const curObj=captureFiles[fi];
+            const fileHashes=await computeFileHashes(curObj);
             const file=await fileData(curObj);
             captureStatus=L(`Menganalisis dokumen (${fi+1}/${captureFiles.length}): ${file.name} dengan ${providerLabel}…`,`Analyzing document (${fi+1}/${captureFiles.length}): ${file.name} with ${providerLabel}…`);
             toast(captureStatus);
@@ -3479,7 +3682,8 @@
             const srcName=result.bank||file.name||'Dokumen';
             if(!detectedSources.includes(srcName)) detectedSources.push(srcName);
 
-            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai'));
+            const singleFileMeta=result.drafts.length===1?fileHashes:null;
+            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai',singleFileMeta));
             aggregatedDrafts.push(...parsed);
           }
         }else if(gUrl){
@@ -3529,12 +3733,23 @@
           break;
         }
 
+        if(R.assignRowFingerprints){
+          aggregatedDrafts=R.assignRowFingerprints(aggregatedDrafts);
+        }
         if(R.pairTransferDrafts&&aggregatedDrafts.length>1){
           aggregatedDrafts=R.pairTransferDrafts(aggregatedDrafts,state.accounts);
         }
+        if(R.inferSingleSideTransfer){
+          aggregatedDrafts=aggregatedDrafts.map(d=>{
+            if(d.kind==='transfer')return d;
+            const st=R.inferSingleSideTransfer(d,state);
+            return st?{...d,suggestedTransfer:st}:d;
+          });
+        }
         stagedCaptureEntities=nextStagedEntities;
         draftFilter='all';
-        drafts=aggregatedDrafts.map(d=>({...d,selected:!R.duplicates(state,d).length}));
+        const preDiff=R.diffReconciliation?R.diffReconciliation(state,aggregatedDrafts,a.id):null;
+        drafts=aggregatedDrafts.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
         captureFiles=[];
         captureGdriveUrl='';
         const fIn=$('#capture-file');
@@ -3563,9 +3778,12 @@
       toast(captureStatus);
       render();
       try{
-        const file=await fileData();
+        const rawFile=captureFiles[0]||$('#capture-file')?.files?.[0]||quickAttachment;
+        const fileHashes=await computeFileHashes(rawFile);
+        const file=await fileData(rawFile);
         const result=await api('extract',file);
-        draftText(result.text,'document');
+        const acc=getAccount($('#capture-account')?.value)||getAccount(captureAccount)||state.accounts[0];
+        draftText(result.text,'document',null,{accountId:acc?.id,historical:$('#capture-kind')?.value==='statement',fileHashes});
       }catch(err){
         captureStatus=err.message;
         toast(err.message);
@@ -3620,7 +3838,7 @@
       break;
     }
   }}catch(e){captureStatus=e.message;toast(e.message);}}
-  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
+  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-merge-transfer','capture-apply-transfer','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
   document.addEventListener('change',e=>{
     const el=e.target;
     if(el.id==='capture-file'){captureAddFiles(el.files);}
@@ -4323,7 +4541,7 @@
     const veyBar=`<div class="vey-top-bar"><div class="vey-profile interactive" data-action="vey-poke" role="button" tabindex="0" title="${L('Klik untuk menyapa INVI!','Click to poke INVI!')}" aria-label="${L('Interaksi dengan INVI','Interact with INVI')}"><div class="vey-avatar-badge ${mascotMood}">${inviMascot(mascotMood,58)}</div><div class="vey-details"><div class="vey-name-row"><strong class="vey-title">INVI</strong><span class="vey-badge-role">Financial Copilot</span><span class="vey-live-badge ${aiBusy?'busy':'ready'}"><span class="vey-live-pulse"></span>${aiBusy?L('Berpikir…','Thinking…'):L('Aktif','Ready')}</span></div><span class="vey-engine-chip">${L('Engine: ','Engine: ')}<b>${aiProviderBadge(state.assistant.provider)}</b></span></div></div><div class="vey-bar-tools"><button type="button" class="vey-tool-btn" data-action="invi-showcase" title="${L('Buka Studio Karakter INVI','Open INVI Mascot Studio')}">✨</button><button type="button" class="vey-tool-btn ${veySoundEnabled?'active':''}" data-action="vey-toggle-sound" title="${veySoundEnabled?L('Efek Suara: Aktif','Sound: On'):L('Efek Suara: Bisu','Sound: Muted')}">${veySoundEnabled?'🔔':'🔕'}</button><button type="button" class="vey-tool-btn" data-action="quick-new-chat" title="${L('Percakapan baru','New conversation')}">${icon('plus')}</button><button type="button" class="vey-tool-btn" data-action="quick-ai-settings" title="${L('Pengaturan AI & Model','AI Settings')}">${icon('settings')}</button><button type="button" class="vey-tool-btn vey-dismiss-btn" data-action="invi-minimize" title="${L('Sembunyikan INVI','Hide INVI')}" aria-label="${L('Sembunyikan INVI','Hide INVI')}">✕</button></div></div>`;
     const starters=CHAT.history(state).length===0?`<div class="quick-starters"><button type="button" class="quick-starter-pill" data-starter="${L('Berapa total kekayaan bersih saya saat ini?','What is my current net worth?')}">💡 ${L('Kekayaan Bersih','Net Worth')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Berapa sisa kapasitas kas saya bulan ini?','How much available cash flow do I have this month?')}">📈 ${L('Arus Kas Bulan Ini','Cash Flow')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Bagaimana progres pencapaian target tabungan saya?','How are my savings goals progressing?')}">🎯 ${L('Target Tabungan','Goal Progress')}</button></div>`:'';
     const speechHtml=veySpeech?`<div class="vey-speech-bubble" role="status" aria-live="polite"><div class="vey-bubble-arrow"></div><div class="vey-bubble-content"><span class="vey-bubble-icon">${mascotMood==='love'?'💖':(mascotMood==='wink'?'✨':(mascotMood==='celebrate'?'🎉':'💬'))}</span><div class="vey-bubble-text">${escape(veySpeech)}</div><button type="button" class="vey-bubble-close" data-action="vey-dismiss-speech" aria-label="${L('Tutup pesan INVI','Dismiss INVI message')}">✕</button></div></div>`:'';
-    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="sparkle-star">✧</span><div class="sparkle-ring"></div></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small></span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">✨ ${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('capture')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('capture')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('copilot')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('copilot')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn" data-page="copilot" style="margin-top:4px">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
+    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="sparkle-star">✧</span><div class="sparkle-ring"></div></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small>${quickAttachment._dupWarning?` <span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">⚠️ ${L('Sudah tercatat','Duplicate file')}</span>`:''}</span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">✨ ${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('capture')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('capture')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('copilot')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('copilot')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn" data-page="copilot" style="margin-top:4px">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
   }
   function quickChooseFile(file){
     if(!file)return;
@@ -4333,6 +4551,7 @@
     quickAttachment=file;quickAttachmentGeneration++;quickMinimized=false;
     const pop=$('.quick-popover');if(pop&&pop.open)pop.open=false;
     render();
+    void precheckFileDuplicate(file);
   }
   async function quickExtract(){
     if(quickFileBusy)return;
@@ -4340,7 +4559,7 @@
     if(!file||!account){toast(L('Pilih lampiran dan akun melalui + terlebih dahulu.','Choose an attachment and recording account via + first.'));return;}
     if(drafts.length){toast(L('Simpan atau buang draft terlebih dahulu.','Save or discard drafts first.'));return;}
     quickFileBusy=true;render();
-    try{const payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement'});}
+    try{const fileHashes=await computeFileHashes(file),payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement',fileHashes});}
     catch(error){if(generation===quickAttachmentGeneration){quickReply=escape(error.message);render();}}
     finally{if(generation===quickAttachmentGeneration){quickFileBusy=false;render();}}
   }

@@ -1865,6 +1865,112 @@ test('audit PR#2: stress-test SVG path, surplus display, INVI regex priority, an
   assert.match(zakatApp.elements.get('#modal-body').innerHTML, /tax-zakat-record-btn/);
 });
 
+test('cross-session transfer merge UI promotes Bank A expense + Bank B income into 1 transfer without double-counting', () => {
+  const app = boot();
+  const s0 = app.state();
+  const accA = s0.accounts[0]; // Checking (USD)
+  const accB = s0.accounts.find(a => a.id !== accA.id && a.currency === accA.currency);
+  assert.ok(accB, 'Need two same-currency accounts in sample workspace');
+  const startBalA = accA.balance;
+  const startBalB = accB.balance;
+
+  // Session 1: Upload Bank A statement with outgoing transfer
+  app.click({ page: 'capture' });
+  app.input('capture-account', accA.id);
+  app.input('capture-text', `2026-10-20 Transfer BI-FAST ke ${accB.name} 500 DR`);
+  app.click({ action: 'capture-parse' });
+
+  // Single-side transfer hint should also appear for own account!
+  assert.match(app.html(), /capture-apply-transfer:0/);
+  // Save as standalone expense first (simulating user saving Bank A before uploading Bank B)
+  app.click({ action: 'capture-save' });
+  const txOut = app.state().transactions.find(t => t.accountId === accA.id && t.amount === 50000);
+  assert.ok(txOut);
+  assert.equal(txOut.kind, 'expense');
+  assert.equal(app.state().accounts.find(a => a.id === accA.id).balance, startBalA - 50000);
+  assert.equal(app.state().accounts.find(a => a.id === accB.id).balance, startBalB);
+
+  // Session 2: Upload Bank B statement with incoming counterpart
+  app.click({ page: 'capture' });
+  app.input('capture-account', accB.id);
+  app.input('capture-text', `2026-10-20 Transfer Masuk dari ${accA.name} 500 CR`);
+  app.click({ action: 'capture-parse' });
+
+  const html = app.html();
+  assert.match(html, new RegExp(`capture-merge-transfer:0:${txOut.id}`));
+
+  // Click 1-click Merge Into 1 Transfer
+  app.click({ action: `capture-merge-transfer:0:${txOut.id}` });
+
+  const after = app.state();
+  const promoted = after.transactions.find(t => t.id === txOut.id);
+  assert.equal(promoted.kind, 'transfer');
+  assert.equal(promoted.accountId, accA.id);
+  assert.equal(promoted.targetId, accB.id);
+  assert.equal(promoted.amount, 50000);
+  assert.equal(after.accounts.find(a => a.id === accA.id).balance, startBalA - 50000);
+  assert.equal(after.accounts.find(a => a.id === accB.id).balance, startBalB + 50000);
+  assert.ok(Array.isArray(promoted.sourceKeys) && promoted.sourceKeys.length === 2);
+
+  // Re-uploading Bank B later is detected as already recorded
+  app.click({ page: 'capture' });
+  app.input('capture-account', accB.id);
+  app.input('capture-text', `2026-10-20 Transfer Masuk dari ${accA.name} 500 CR`);
+  app.click({ action: 'capture-parse' });
+  assert.match(app.html(), /Sudah Ada di Jurnal|Already in Journal|Transfer sudah tercatat/);
+});
+
+test('single-side transfer hint converts own-account draft and ignores external third-party transfers', () => {
+  const app = boot();
+  const accA = app.state().accounts[0];
+  const accB = app.state().accounts.find(a => a.id !== accA.id && a.currency === accA.currency);
+
+  app.click({ page: 'capture' });
+  app.input('capture-account', accA.id);
+  app.input('capture-text', `2026-10-22 Transfer ke ${accB.name} 100 DR\n2026-10-22 Transfer ke Rek Bpk Budi 100 DR`);
+  app.click({ action: 'capture-parse' });
+
+  const html = app.html();
+  assert.match(html, /capture-apply-transfer:0/);
+  assert.doesNotMatch(html, /capture-apply-transfer:1/);
+
+  app.click({ action: 'capture-apply-transfer:0' });
+  assert.match(app.html(), /⇄ Transfer/);
+});
+
+test('receipt capture persists receiptNo metadata and blocks re-importing duplicate receipt', () => {
+  const app = boot();
+  const acc = app.state().accounts[0];
+  const receipt = [
+    'STARBUCKS COFFEE',
+    'Invoice: INV-2026-9988',
+    '15/10/2026 11:30',
+    'TOTAL USD 12.50'
+  ].join('\n');
+
+  app.click({ page: 'capture' });
+  app.input('capture-account', acc.id);
+  app.input('capture-text', receipt);
+  app.click({ action: 'capture-parse' });
+  assert.match(app.html(), /INV-2026-9988/);
+
+  app.click({ action: 'capture-save' });
+  const saved = app.state().transactions.find(t => t.receipts?.some(r => r.receiptNo === 'INV-2026-9988'));
+  assert.ok(saved, 'Saved transaction should retain receiptNo metadata');
+  const countAfterFirst = app.state().transactions.length;
+
+  // Re-upload identical receipt -> flagged as Struk Sudah Tercatat and blocked even if checked
+  app.click({ page: 'capture' });
+  app.input('capture-account', acc.id);
+  app.input('capture-text', receipt);
+  app.click({ action: 'capture-parse' });
+  assert.match(app.html(), /Struk Sudah Tercatat|Receipt Already Recorded/);
+  app.changeDraft(0, 'selected', true, 'checkbox');
+  app.changeDraft(0, 'duplicateReason', 'Try forcing duplicate invoice');
+  app.click({ action: 'capture-save' });
+  assert.equal(app.state().transactions.length, countAfterFirst);
+});
+
 
 
 
