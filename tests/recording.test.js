@@ -459,4 +459,168 @@ test('audit PR#2: diffReconciliation converts multi-currency drafts into state.c
   assert.equal(diff.netNewChange, 2500);
 });
 
+test('rowFingerprint and assignRowFingerprints are deterministic and separate same-day duplicates', () => {
+  const rows = [
+    { accountId: 'bca', date: '2026-10-10', kind: 'expense', currency: 'IDR', amount: 2500000, name: 'Kopi Kenangan' },
+    { accountId: 'bca', date: '2026-10-10', kind: 'expense', currency: 'IDR', amount: 2500000, name: 'Kopi Kenangan' },
+    { accountId: 'bca', date: '2026-10-10', kind: 'expense', currency: 'IDR', amount: 5000000, name: 'Makan Siang', sourceKey: 'telegram-99-0' }
+  ];
+  const first = R.assignRowFingerprints(rows);
+  const second = R.assignRowFingerprints(rows);
+  assert.equal(first[0].sourceKey, second[0].sourceKey);
+  assert.equal(first[1].sourceKey, second[1].sourceKey);
+  assert.notEqual(first[0].sourceKey, first[1].sourceKey);
+  assert.match(first[0].sourceKey, /^fp:[a-f0-9]{16}:0$/);
+  assert.match(first[1].sourceKey, /^fp:[a-f0-9]{16}:1$/);
+  assert.equal(first[2].sourceKey, 'telegram-99-0');
+});
+
+test('inferSingleSideTransfer detects own-account transfers and rejects external recipients', () => {
+  const state = {
+    accounts: [
+      { id: 'bca', name: 'Bank BCA 4321', currency: 'IDR', aliases: ['mybca-utama'] },
+      { id: 'mandiri', name: 'Bank Mandiri 8899', currency: 'IDR' },
+      { id: 'gopay', name: 'GoPay', type: 'E-Wallet', currency: 'IDR' }
+    ]
+  };
+  const toOwn = R.inferSingleSideTransfer({ name: 'TRSF BI-FAST ke Bank Mandiri', kind: 'expense', accountId: 'bca', amount: 100000000 }, state);
+  assert.ok(toOwn);
+  assert.equal(toOwn.accountId, 'bca');
+  assert.equal(toOwn.targetId, 'mandiri');
+
+  const fromOwn = R.inferSingleSideTransfer({ name: 'Transfer Masuk dari 4321', kind: 'income', accountId: 'mandiri', amount: 100000000 }, state);
+  assert.ok(fromOwn);
+  assert.equal(fromOwn.accountId, 'bca');
+  assert.equal(fromOwn.targetId, 'mandiri');
+
+  const topUp = R.inferSingleSideTransfer({ name: 'Top Up GoPay', kind: 'expense', accountId: 'bca', amount: 50000000 }, state);
+  assert.ok(topUp);
+  assert.equal(topUp.targetId, 'gopay');
+
+  const thirdParty = R.inferSingleSideTransfer({ name: 'Transfer ke Rek Bpk Budi Mandiri', kind: 'expense', accountId: 'bca', amount: 25000000 }, state);
+  assert.equal(thirdParty, null);
+});
+
+test('cross-session opposite-side transfer matching supports exact, BI-Fast fee, cross-currency FX, and 1-to-1 consumed tracking', () => {
+  const state = {
+    currency: 'IDR',
+    fx: { base: 'IDR', rates: { IDR: 1, USD: 16000 } },
+    accounts: [
+      { id: 'bca', name: 'Bank BCA', currency: 'IDR' },
+      { id: 'mandiri', name: 'Bank Mandiri', currency: 'IDR' },
+      { id: 'us', name: 'US Checking', currency: 'USD' }
+    ],
+    transactions: [
+      { id: 'tx-out-exact', name: 'BI-FAST ke Mandiri', date: '2026-10-10', kind: 'expense', amount: 500000000, currency: 'IDR', accountId: 'bca', category: 'Transfer Antar Akun', status: 'posted' },
+      { id: 'tx-out-fee', name: 'Transfer BI-FAST 2500', date: '2026-10-12', kind: 'expense', amount: 200250000, currency: 'IDR', accountId: 'bca', category: 'Transfer Antar Akun', status: 'posted' },
+      { id: 'tx-out-usd', name: 'Wire Transfer to Mandiri', date: '2026-10-14', kind: 'expense', amount: 10000, currency: 'USD', accountId: 'us', category: 'Transfer Antar Akun', status: 'posted' }
+    ]
+  };
+
+  // 1. Exact cross-session match + 1-to-1 consumed tracking (2 identical incoming rows match only 1 existing tx)
+  const drafts = [
+    { name: 'CR BI-FAST DARI BCA', date: '2026-10-10', kind: 'income', amount: 500000000, currency: 'IDR', accountId: 'mandiri' },
+    { name: 'CR BI-FAST DARI BCA', date: '2026-10-10', kind: 'income', amount: 500000000, currency: 'IDR', accountId: 'mandiri' }
+  ];
+  const diff = R.diffReconciliation(state, drafts, 'mandiri');
+  assert.equal(diff.mergeTransferCount, 1);
+  assert.equal(diff.items[0].status, 'merge_to_transfer');
+  assert.equal(diff.items[0].mergeCandidate.tx.id, 'tx-out-exact');
+  assert.equal(diff.items[1].status, 'new');
+
+  // 2. BI-Fast Rp 2.500 fee tolerance (outgoing Rp 2.002.500 vs incoming Rp 2.000.000)
+  const feeDups = R.duplicates(state, { name: 'Transfer Masuk dari BCA', date: '2026-10-12', kind: 'income', amount: 200000000, currency: 'IDR', accountId: 'mandiri' });
+  assert.equal(feeDups.length, 1);
+  assert.equal(feeDups[0].type, 'merge_to_transfer');
+  assert.equal(feeDups[0].feeAmount, 250000);
+
+  // 3. Cross-currency FX transfer within +-5% tolerance ($100 USD ~ Rp 1.600.000 -> Rp 1.590.000)
+  const fxDups = R.duplicates(state, { name: 'Incoming Transfer USD', date: '2026-10-15', kind: 'income', amount: 159000000, currency: 'IDR', accountId: 'mandiri' });
+  assert.equal(fxDups.length, 1);
+  assert.equal(fxDups[0].type, 'merge_to_transfer');
+  assert.equal(fxDups[0].crossCurrency, true);
+});
+
+test('4-layer receipt deduplication extracts metadata, checks SHA-256/dHash/receiptNo/tombstone, and scores cross-source matches', () => {
+  const receiptText = [
+    'STARBUCKS COFFEE GRAND INDONESIA',
+    'Invoice: INV-SBX-20261015',
+    'RRN: 000412398712',
+    '15/10/2026 14:25',
+    'VISA **** 4321',
+    'Subtotal Rp 65.000',
+    'GRAND TOTAL Rp 75.000'
+  ].join('\n');
+
+  const parsed = R.parseReceipt(receiptText, 'IDR', '2026-10-15');
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].isReceipt, true);
+  assert.equal(parsed[0].receiptNo, 'INV-SBX-20261015');
+  assert.equal(parsed[0].rrn, '000412398712');
+  assert.equal(parsed[0].txTime, '14:25');
+  assert.equal(parsed[0].last4, '4321');
+  assert.equal(parsed[0].paymentHint, 'Card •••• 4321');
+
+  // Hamming distance check
+  assert.equal(R.hammingDistanceHex64('0000000000000000', '000000000000000f'), 4);
+  assert.equal(R.hammingDistanceHex64('0000000000000000', 'ffffffffffffffff'), 64);
+
+  const hashA = 'a'.repeat(64);
+  const hashTomb = 'b'.repeat(64);
+  const state = {
+    accounts: [
+      { id: 'bca', name: 'Bank BCA', currency: 'IDR' },
+      { id: 'cc', name: 'Kartu Kredit Visa 4321', currency: 'IDR' }
+    ],
+    operations: { tombstones: [`sha256:${hashTomb}`] },
+    transactions: [
+      {
+        id: 'tx-card-sbx',
+        name: 'QRIS PT SARI COFFEE INDONESIA',
+        date: '2026-10-19', // +4 days credit card settlement delay
+        kind: 'expense',
+        amount: 7500000,
+        currency: 'IDR',
+        accountId: 'cc',
+        cardCharge: true,
+        status: 'posted',
+        receipts: [{ text: 'Old receipt', date: '2026-10-15', fileHash: hashA, dHash: '1234567890abcdef', receiptNo: 'INV-OLD-111' }]
+      }
+    ]
+  };
+
+  // Layer 1: Exact SHA-256 fileHash
+  const hitSha = R.checkReceiptFileDuplicate(state, { fileHash: hashA });
+  assert.equal(hitSha.matched, true);
+  assert.equal(hitSha.matchType, 'exact_file_hash');
+
+  // Layer 1b: Tombstoned SHA-256
+  const hitTomb = R.checkReceiptFileDuplicate(state, { fileHash: hashTomb });
+  assert.equal(hitTomb.matched, true);
+  assert.equal(hitTomb.matchType, 'tombstone');
+
+  // Layer 2: Perceptual dHash within Hamming <= 8 (1-bit diff)
+  const hitDhash = R.checkReceiptFileDuplicate(state, { dHash: '1234567890abcdee' });
+  assert.equal(hitDhash.matched, true);
+  assert.equal(hitDhash.matchType, 'visual_dhash');
+  assert.equal(R.checkReceiptFileDuplicate(state, { dHash: 'fedcba0987654321' }).matched, false);
+
+  // Layer 3: Receipt number exact match
+  const hitNo = R.checkReceiptFileDuplicate(state, { receiptNo: 'inv-old-111' });
+  assert.equal(hitNo.matched, true);
+  assert.equal(hitNo.matchType, 'receipt_id');
+
+  // Layer 4: Cross-account + credit card +4d settlement delay + Indonesian legal entity alias (Starbucks <-> PT Sari Coffee)
+  const incomingReceipt = { ...parsed[0], accountId: 'bca', source: 'receipt' };
+  const scored = R.scoreReceiptMatch(state, incomingReceipt, state.transactions[0]);
+  assert.ok(scored && scored.score >= 70);
+  assert.equal(scored.crossAccount, true);
+
+  const dups = R.duplicates(state, incomingReceipt);
+  assert.equal(dups.length, 1);
+  assert.equal(dups[0].type, 'receipt_match');
+  assert.equal(dups[0].tx.id, 'tx-card-sbx');
+});
+
+
 

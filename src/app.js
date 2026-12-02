@@ -59,7 +59,31 @@
   paths.admin='<path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 5a3 3 0 0 1 6 0v3H9V7Zm3 7a2 2 0 1 1 0 4 2 2 0 0 1 0-4Z"/>';
   paths.users='<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>';
   paths.stresstest=paths.shield;
+  Object.assign(paths,{
+    alert:'<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4m0 4h.01"/>',
+    info:'<circle cx="12" cy="12" r="9"/><path d="M12 16v-4m0-4h.01"/>',
+    zap:'<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/>',
+    sliders:'<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/>',
+    refresh:'<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8m0-5v5h-5"/>',
+    copy:'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    briefcase:'<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2M2 12h20"/>',
+    'heart-pulse':'<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l1.5-3 2 6 1.5-3h6.28"/>',
+    'trend-down':'<path d="m3 7 6 6 4-4 8 8m-6 0h6v-6"/>',
+    store:'<path d="m3 9 1-5h16l1 5M4 9v11h16V9M9 20v-6h6v6"/>',
+    calculator:'<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h2m4 0h2M8 14h2m4 0h2M8 18h2m4 0h2"/>',
+    'file-text':'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+    video:'<rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/>',
+    mic:'<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
+    'minus-circle':'<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+    'plus-circle':'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    x:'<path d="M18 6 6 18M6 6l12 12"/>',
+    flag:'<path d="M4 22V4m0 0h13l-2.5 4.5L17 13H4"/>',
+    message:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'
+  });
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.about}</svg>`;
+  const uiIcon = (name, cls = 'ui-ico') => `<span class="${cls}" aria-hidden="true">${icon(name)}</span>`;
+  const statusDot = (tone = 'accent') => `<span class="status-dot status-dot-${tone}" aria-hidden="true"></span>`;
   const demoTransactions = [
     {id:'t1',name:'Salary · Northstar Studio',kind:'income',amount:720000,accountId:'a1',category:'Income',date:date()},
     {id:'t2',name:'Whole Foods Market',kind:'expense',amount:12640,accountId:'a1',category:'Groceries',date:date()},
@@ -337,17 +361,17 @@
     return `
     <section class="senior-summary-banner" aria-label="${L('Ringkasan Keuangan Sederhana (Mode Santai)','Simple Financial Summary (Easy Mode)')}">
       <div class="senior-card senior-card-liquid">
-        <div class="senior-card-badge">💰 ${L('Uang Siap Pakai','Ready to Spend')}</div>
+        <div class="senior-card-badge">${uiIcon('wallet')} ${L('Uang Siap Pakai','Ready to Spend')}</div>
         <div class="senior-card-amount">${tickerAmount(p.liquid)}</div>
         <p class="senior-card-desc">${L('Tabungan, dompet & kas tunai yang aman dibelanjakan hari ini.','Checking, savings, e-wallet & cash available to spend.')}</p>
       </div>
       <div class="senior-card senior-card-income">
-        <div class="senior-card-badge">🟢 ${L('Pemasukan Bulan Ini','Income This Month')}</div>
+        <div class="senior-card-badge">${statusDot('pos')} ${L('Pemasukan Bulan Ini','Income This Month')}</div>
         <div class="senior-card-amount">${tickerAmount(monthlyInc)}</div>
         <p class="senior-card-desc">${L('Total uang masuk & transfer masuk tercatat bulan ini.','Total income and credits recorded this month.')}</p>
       </div>
       <div class="senior-card senior-card-expense">
-        <div class="senior-card-badge">🔴 ${L('Pengeluaran Bulan Ini','Spending This Month')}</div>
+        <div class="senior-card-badge">${statusDot('neg')} ${L('Pengeluaran Bulan Ini','Spending This Month')}</div>
         <div class="senior-card-amount">${tickerAmount(monthlyExp)}</div>
         <p class="senior-card-desc">${L('Total uang keluar dan tagihan belanja bulan ini.','Total expenses and debits recorded this month.')}</p>
       </div>
@@ -359,13 +383,13 @@
     <section class="panel quick-actions-panel ${easyMode ? 'quick-actions-easy' : ''}" aria-label="${L('Aksi Cepat Transaksi','Quick Transaction Actions')}">
       <div class="quick-actions-head">
         <div>
-          <h2 class="quick-actions-title">${L('⚡ Catat Transaksi Cepat','⚡ Quick Record')}</h2>
+          <h2 class="quick-actions-title">${uiIcon('zap')} ${L('Catat Transaksi Cepat','Quick Record')}</h2>
           <p class="quick-actions-desc">${L('Sentuh salah satu tombol di bawah untuk mencatat transaksi tanpa ribet:','Tap a button below to record your transactions in one easy step:')}</p>
         </div>
       </div>
       <div class="quick-actions-grid">
         <button type="button" class="btn-hero-action btn-hero-expense" data-action="transaction-new:expense" aria-label="${L('Catat Pengeluaran Baru','Record Expense')}">
-          <span class="hero-action-icon">⊖</span>
+          <span class="hero-action-icon">${icon('minus-circle')}</span>
           <div class="hero-action-label">
             <b>${L('Catat Pengeluaran','Record Expense')}</b>
             <small>${L('Belanja, makan, bayar tagihan, dsb.','Shopping, food, bills, etc.')}</small>
@@ -373,7 +397,7 @@
           <span class="hero-action-arrow">›</span>
         </button>
         <button type="button" class="btn-hero-action btn-hero-income" data-action="transaction-new:income" aria-label="${L('Catat Pemasukan Baru','Record Income')}">
-          <span class="hero-action-icon">⊕</span>
+          <span class="hero-action-icon">${icon('plus-circle')}</span>
           <div class="hero-action-label">
             <b>${L('Catat Pemasukan','Record Income')}</b>
             <small>${L('Gaji, kiriman anak, pensiun, rezeki','Salary, pension, transfers, etc.')}</small>
@@ -381,7 +405,7 @@
           <span class="hero-action-arrow">›</span>
         </button>
         <button type="button" class="btn-hero-action btn-hero-capture" data-page="capture" aria-label="${L('Foto Struk / Nota','Photo Receipt / Note')}">
-          <span class="hero-action-icon">📷</span>
+          <span class="hero-action-icon">${icon('capture')}</span>
           <div class="hero-action-label">
             <b>${L('Foto Struk / Nota','Photo Receipt / Note')}</b>
             <small>${L('Pindai nota kertas / struk kasir','Smart statement / receipt extract')}</small>
@@ -399,22 +423,22 @@
     const insight = highest && highest.apr > 10
       ? (state.language === 'id' ? `Utang ${escape(highest.name)} memiliki bunga ${highest.apr}% APR. Bandingkan pembayaran ekstra dengan prioritas Anda.` : `Your ${escape(highest.name.toLowerCase())} carries ${highest.apr}% APR. Compare an extra payment with your other priorities.`)
       : (viewState().debts.length > 0 && activeDebts.length === 0
-        ? (state.language === 'id' ? '🎉 Seluruh utang & pinjaman Anda berstatus lunas (Saldo 0). Pertahankan arus kas positif Anda!' : '🎉 All your debts and loans are fully paid off (0 balance). Keep up your financial momentum!')
+        ? (state.language === 'id' ? 'Seluruh utang & pinjaman Anda berstatus lunas (Saldo 0). Pertahankan arus kas positif Anda!' : 'All your debts and loans are fully paid off (0 balance). Keep up your financial momentum!')
         : (state.language === 'id' ? 'Tinjau rencana bulanan Anda dan bandingkan langkah finansial selanjutnya dengan target Anda.' : 'Review your monthly plan and compare your next financial move with your goals.'));
     const anomalies = F.detectRecurringAnomalies(state);
     const hikeNotice = anomalies.hikes.length > 0 ? `
-      <div class="home-anomaly-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;margin-bottom:16px">
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:20px">🚨</span>
+      <div class="home-anomaly-banner">
+        <div class="home-anomaly-body">
+          <span class="home-anomaly-icon">${icon('alert')}</span>
           <div>
-            <b style="color:var(--red,#ef4444);font-size:13px">${L('Kenaikan Harga Langganan Terdeteksi','Subscription Price Hike Detected')}</b>
-            <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted)">${escape(anomalies.hikes[0].name)} ${L('naik menjadi','increased to')} ${amount(anomalies.hikes[0].newAmount, anomalies.hikes[0].currency)} (+${anomalies.hikes[0].percent}%). ${L('Buka kalender untuk menyesuaikan rencana.','Open calendar to update plan.')}</p>
+            <b class="home-anomaly-title">${L('Kenaikan Harga Langganan Terdeteksi','Subscription Price Hike Detected')}</b>
+            <p class="home-anomaly-desc">${escape(anomalies.hikes[0].name)} ${L('naik menjadi','increased to')} ${amount(anomalies.hikes[0].newAmount, anomalies.hikes[0].currency)} (+${anomalies.hikes[0].percent}%). ${L('Buka kalender untuk menyesuaikan rencana.','Open calendar to update plan.')}</p>
           </div>
         </div>
-        <button type="button" class="btn btn-sm" data-page="calendar" style="white-space:nowrap">${L('Buka Kalender','View Calendar')} &rarr;</button>
+        <button type="button" class="btn btn-sm home-anomaly-cta" data-page="calendar">${L('Buka Kalender','View Calendar')} &rarr;</button>
       </div>
     ` : '';
-    return header(`${state.language==='id'?'Halo':'Hello'}, ${user((state.members[0]?.name||'Me').split(' ')[0])} <span style="font-size:24px">✳</span>`,'A little clarity today. More possibility tomorrow.',`<span class="date-button">${icon('calendar')}${new Date().toLocaleDateString(locale(),{month:'short',day:'numeric',year:'numeric'})}</span>${button('Add account','account-new','primary','plus')}`)+
+    return header(`${state.language==='id'?'Halo':'Hello'}, ${user((state.members[0]?.name||'Me').split(' ')[0])}`,'A little clarity today. More possibility tomorrow.',`<span class="date-button">${icon('calendar')}${new Date().toLocaleDateString(locale(),{month:'short',day:'numeric',year:'numeric'})}</span>${button('Add account','account-new','primary','plus')}`)+
     quickActionsHero()+
     hikeNotice+
     (easyMode ? seniorSummaryCards(p) : '')+
@@ -422,7 +446,7 @@
     `<div class="middle-grid"><section class="panel panel-pad"><div class="panel-head"><div><h2 class="panel-title">Your financial picture</h2><p>A whole-life view of what you own and owe.</p></div><button class="icon-button" data-action="privacy" aria-label="${hideMoney?'Show':'Hide'} amounts">${icon('eye')}</button></div><div class="chart-top"><div><div class="big-number">${tickerAmount(p.netWorth)}</div><div class="number-sub"><span class="positive">${state.demo?'↑ '+money(p.netWorth-h.values[0])+' across sample history':'Current recorded position'}</span><span>${state.demo?'Illustrative demo snapshots':''}</span></div></div><div class="segmented" aria-label="History period"><button data-action="period:6" class="${period===6?'active':''}" aria-pressed="${period===6}">6M</button><button data-action="period:12" class="${period===12?'active':''}" aria-pressed="${period===12}">1Y</button></div></div><div class="chart-container">${lineChart(h.values,h.labels)}</div><div class="chart-note"><span></span>${state.demo?'Sample history · Latest point reflects your current records':'Manual position · Historical tracking will begin with your records'}</div></section>
     <section class="panel insight-panel"><div class="insight-label">${icon('copilot')} A THOUGHTFUL NEXT STEP</div><h2>Your future,<br>in focus.</h2><p>${insight}</p><div class="insight-check"><span>✓</span>${p.available>=0?money(p.available)+' / month after planned goal funding':'Review '+money(-p.available)+' / month in unfunded commitments'}</div>${button('Explore your possibilities','open-scenario','lime','arrow')}<div class="insight-footer">Calculated from your records. Always your decision.</div></section></div>
     <div class="bottom-grid"><section class="panel panel-pad"><div class="panel-head"><h2 class="panel-title">Your accounts</h2>${link('View all','accounts')}</div><div class="account-list">${accountRows(4)}</div></section><section class="panel panel-pad"><div class="panel-head"><h2 class="panel-title">Goals in motion</h2>${link('View all','goals')}</div><div class="goal-list">${goalRows()}</div></section><section class="panel panel-pad"><div class="panel-head"><h2 class="panel-title">On the horizon</h2>${link('View all','cashflow')}</div><div class="bill-list">${upcomingBills().slice(0,3).map(f=>`<div class="bill-row"><span class="bill-date"><small>${f.d.toLocaleDateString(locale(),{month:'short'})}</small>${f.day}</span><div><b>${user(f.name)}</b><p>Planned · Monthly</p></div><span class="bill-amount">${native(f,'amount')}</span></div>`).join('')||'<div class="empty">No upcoming commitments yet.</div>'}</div></section></div>
-    <div class="bottom-banner"><span>✧</span><span><b>Your finances have a story.</b> Ask your copilot to help you understand the next chapter.</span><button data-page="copilot">Let’s talk <span>↗</span></button></div>`;
+    <div class="bottom-banner">${uiIcon('copilot')}<span><b>Your finances have a story.</b> Ask your copilot to help you understand the next chapter.</span><button data-page="copilot">Let’s talk <span>↗</span></button></div>`;
   }
   function accounts(){const p=E.position(viewState());return header('Everything you own. One clear view.','Maintain your financial inventory, with the source and owner of every balance.',button('Add account','account-new','primary','plus'),'ACCOUNTS & FINANCIAL POSITION')+accountSwitcher('accounts')+`<div class="metrics-grid">${metric('Recorded assets',tickerAmount(p.assets),'Sum of account balances','bank')}${metric('Recorded liabilities',tickerAmount(p.liabilities),'From your debt records','debt')}${metric('Net worth',tickerAmount(p.netWorth),'Assets − liabilities','shield')}${metric('Liquid accounts',String(viewState().accounts.filter(a=>['Cash','Savings','Checking','E-Wallet'].includes(a.type)).length),L('Giro, tabungan, e-wallet & tunai','Checking, savings, e-wallet & cash'),'wallet')}</div><div class="content-grid">${viewState().accounts.map(a=>`<section class="panel panel-pad"><div class="panel-head"><span class="account-icon ${a.type.toLowerCase()}">${icon(iconType(a.type))}</span><span class="badge">Manual record</span></div><h2 style="margin-top:19px">${escape(a.name)}</h2><div class="card-stat">${native(a,'balance')}</div><div class="card-description">${escape(a.type)} · ${escape(a.owner)}</div><div class="details-list"><div class="detail-line"><span>Balance date</span><b>${escape(a.updated)}</b></div><div class="detail-line"><span>Source</span><b>User-entered snapshot</b></div></div><div class="card-actions">${button('Edit balance','account:'+a.id)}${button('Remove','account-delete:'+a.id,'danger')}</div></section>`).join('')||'<section class="panel empty full">Your financial picture starts with one account.</section>'}</div><div class="note">${t("Native amounts are preserved. Reporting totals use your saved exchange rates.")} ${L('Kurs referensi tersimpan; bukan kurs transaksi bank.','Saved reference rates; not bank transaction rates.')} ${user(state.fx.source)} · ${state.fx.date}</div>`;}
   let cashflowViewMonth = 'plan';
@@ -1180,8 +1204,8 @@
       : `${r.deterministicRunwayMonths.toFixed(1)} ${L('Bulan', 'Months')}`;
     const netFlow = r.monthlyNetCashFlow != null ? r.monthlyNetCashFlow : (r.shockedIncome - r.shockedMonthlyOutflows);
     const burnDisplay = netFlow < 0
-      ? `<span style="color:#ef4444">−${money(-netFlow)} / ${L('bln','mo')}</span>`
-      : `<span style="color:#10b981">+${money(netFlow)} / ${L('bln','mo')}</span>`;
+      ? `<span class="tone-neg">−${money(-netFlow)} / ${L('bln','mo')}</span>`
+      : `<span class="tone-pos">+${money(netFlow)} / ${L('bln','mo')}</span>`;
     return { runwayClass, runwayDisplay, burnDisplay };
   }
   function stressHeroHtml(r) {
@@ -1189,33 +1213,33 @@
     return `
       <div class="stress-runway-hero ${runwayClass}">
         <div>
-          <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px">
+          <div class="stress-hero-eyebrow">
             ${L('Estimasi Ketahanan Kas (Survival Runway)', 'Estimated Survival Runway')}
           </div>
           <div class="stress-runway-val">
             ${runwayDisplay}
           </div>
-          <div style="font-size:13px;color:var(--ink);margin-top:6px">
+          <div class="stress-hero-burn">
             ${L('Net Cash Burn saat Guncangan:', 'Net Cash Burn Under Shock:')} <b>${burnDisplay}</b>
-            <span style="font-size:11.5px;color:var(--muted);margin-left:8px">(${L('Kas Awal:', 'Starting Liquid:')} ${money(r.liquidCash)}${r.oneTimeEmergencyCost > 0 ? ` − ${money(r.oneTimeEmergencyCost)} ${L('biaya darurat','emergency cost')}` : ''})</span>
+            <span class="stress-hero-sub">(${L('Kas Awal:', 'Starting Liquid:')} ${money(r.liquidCash)}${r.oneTimeEmergencyCost > 0 ? ` − ${money(r.oneTimeEmergencyCost)} ${L('biaya darurat','emergency cost')}` : ''})</span>
           </div>
         </div>
         <div>
-          <div style="font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:6px">
+          <div class="stress-ruin-heading">
             ${L('Probabilitas Kehabisan Kas (Monte Carlo Ruin Risk):', 'Cash Depletion Risk (Monte Carlo Ruin Risk):')}
           </div>
           <div class="stress-ruin-grid">
             <div class="stress-ruin-box">
               <span>${L('Dalam 12 Bulan', 'Within 12 Months')}</span>
-              <b style="color:${r.ruinProb12 > 0.3 ? '#ef4444' : r.ruinProb12 > 0.1 ? '#f59e0b' : '#10b981'}">${(r.ruinProb12 * 100).toFixed(0)}%</b>
+              <b class="${r.ruinProb12 > 0.3 ? 'tone-neg' : r.ruinProb12 > 0.1 ? 'tone-warn' : 'tone-pos'}">${(r.ruinProb12 * 100).toFixed(0)}%</b>
             </div>
             <div class="stress-ruin-box">
               <span>${L('Dalam 24 Bulan', 'Within 24 Months')}</span>
-              <b style="color:${r.ruinProb24 > 0.4 ? '#ef4444' : r.ruinProb24 > 0.15 ? '#f59e0b' : '#10b981'}">${(r.ruinProb24 * 100).toFixed(0)}%</b>
+              <b class="${r.ruinProb24 > 0.4 ? 'tone-neg' : r.ruinProb24 > 0.15 ? 'tone-warn' : 'tone-pos'}">${(r.ruinProb24 * 100).toFixed(0)}%</b>
             </div>
             <div class="stress-ruin-box">
               <span>${L('Dalam 36 Bulan', 'Within 36 Months')}</span>
-              <b style="color:${r.ruinProb36 > 0.5 ? '#ef4444' : r.ruinProb36 > 0.2 ? '#f59e0b' : '#10b981'}">${(r.ruinProb36 * 100).toFixed(0)}%</b>
+              <b class="${r.ruinProb36 > 0.5 ? 'tone-neg' : r.ruinProb36 > 0.2 ? 'tone-warn' : 'tone-pos'}">${(r.ruinProb36 * 100).toFixed(0)}%</b>
             </div>
           </div>
         </div>
@@ -1226,22 +1250,22 @@
       <div class="stress-immunization-card">
         <div class="panel-head">
           <div>
-            <h2>🛡️ ${L('Rencana Imunisasi Kas (Resilience & Buffer Plan)', 'Cash Immunization Plan (Resilience & Buffer)')}</h2>
+            <h2 class="stress-imm-title">${uiIcon('shield')} ${L('Rencana Imunisasi Kas (Resilience & Buffer Plan)', 'Cash Immunization Plan (Resilience & Buffer)')}</h2>
             <p>${L('Target dana darurat yang direkomendasikan untuk menahan guncangan saat ini.', 'Recommended emergency fund reserve targets to withstand current simulated shocks.')}</p>
           </div>
         </div>
-        <div class="metrics-grid" style="margin-top:14px">
+        <div class="metrics-grid stress-imm-grid">
           ${metric(L('Buffer Minimum 6 Bulan', '6-Month Minimum Buffer'), amount(r.neededBuffer6M), L('Kebutuhan kas tertahan saat krisis', 'Cash needed for 6 months survival'), 'vault')}
           ${metric(L('Buffer Optimal 12 Bulan', '12-Month Optimal Buffer'), amount(r.neededBuffer12M), L('Ketahanan penuh terhadap resesi panjang', 'Full protection for prolonged recession'), 'shield')}
-          ${metric(L('Kekurangan Cadangan (Gap)', 'Reserve Gap Shortfall'), r.reserveGap6M > 0 ? `<span style="color:#ef4444">${amount(r.reserveGap6M)}</span>` : `<span style="color:#10b981">✓ ${L('Terpenuhi Aman','Fully Covered')}</span>`, r.reserveGap6M > 0 ? L('Perlu ditambahkan ke dana darurat','Needs to be accumulated') : L('Kas likuid mencukupi buffer 6 bulan','Liquid funds cover 6-month buffer'), 'bank')}
+          ${metric(L('Kekurangan Cadangan (Gap)', 'Reserve Gap Shortfall'), r.reserveGap6M > 0 ? `<span class="tone-neg">${amount(r.reserveGap6M)}</span>` : `<span class="tone-pos">✓ ${L('Terpenuhi Aman','Fully Covered')}</span>`, r.reserveGap6M > 0 ? L('Perlu ditambahkan ke dana darurat','Needs to be accumulated') : L('Kas likuid mencukupi buffer 6 bulan','Liquid funds cover 6-month buffer'), 'bank')}
           ${metric(L('Potensi Hemat Discretionary', 'Discretionary Cut Potential'), amount(r.discretionarySavings), L('Penghematan dari pemangkasan gaya hidup/bln', 'Monthly savings from spending belt-tightening'), 'growth')}
         </div>
-        <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
+        <div class="stress-imm-actions">
           <button type="button" class="btn primary" data-action="stress-create-goal:${r.neededBuffer6M}">
-            🎯 ${L('Buat Sasaran Tabungan Dana Darurat (Buffer 6 Bln)', 'Create Emergency Fund Goal (6-Mo Buffer)')}
+            ${uiIcon('goals')} ${L('Buat Sasaran Tabungan Dana Darurat (Buffer 6 Bln)', 'Create Emergency Fund Goal (6-Mo Buffer)')}
           </button>
           <button type="button" class="btn" data-action="stress-create-goal:${r.neededBuffer12M}">
-            🛡️ ${L('Buat Sasaran Buffer Penuh (12 Bln)', 'Create Full Buffer Goal (12-Mo Buffer)')}
+            ${uiIcon('shield')} ${L('Buat Sasaran Buffer Penuh (12 Bln)', 'Create Full Buffer Goal (12-Mo Buffer)')}
           </button>
         </div>
       </div>`;
@@ -1276,17 +1300,17 @@
     const { runwayClass, runwayDisplay } = stressSummaryMeta(r);
 
     const presets = [
-      { id: 'job_loss', icon: '💼', name: L('PHK / Hilang Gaji', 'Job Loss') },
-      { id: 'medical_emergency', icon: '🏥', name: L('Darurat Medis', 'Medical Emergency') },
-      { id: 'interest_spike', icon: '📈', name: L('Lonjakan Bunga Utang', 'Interest Rate Spike') },
-      { id: 'market_crash', icon: '📉', name: L('Resesi & Penurunan Pasar', 'Market Crash & Recession') },
-      { id: 'stagflation', icon: '⚡', name: L('Stagflasi Biaya Hidup', 'Stagflation (+25% Cost)') },
-      { id: 'custom', icon: '🛠️', name: L('Kustom Slider', 'Custom Parameters') }
+      { id: 'job_loss', icon: 'briefcase', name: L('PHK / Hilang Gaji', 'Job Loss') },
+      { id: 'medical_emergency', icon: 'heart-pulse', name: L('Darurat Medis', 'Medical Emergency') },
+      { id: 'interest_spike', icon: 'growth', name: L('Lonjakan Bunga Utang', 'Interest Rate Spike') },
+      { id: 'market_crash', icon: 'trend-down', name: L('Resesi & Penurunan Pasar', 'Market Crash & Recession') },
+      { id: 'stagflation', icon: 'zap', name: L('Stagflasi Biaya Hidup', 'Stagflation (+25% Cost)') },
+      { id: 'custom', icon: 'sliders', name: L('Kustom Slider', 'Custom Parameters') }
     ];
 
     const presetButtons = presets.map(p => `
       <button type="button" class="stress-preset-btn ${stressConfig.scenarioType === p.id ? 'active' : ''}" data-action="stress-preset:${p.id}">
-        <span>${p.icon}</span> ${escape(p.name)}
+        ${uiIcon(p.icon, 'ui-ico ui-ico-sm')} ${escape(p.name)}
       </button>
     `).join('');
 
@@ -1316,10 +1340,10 @@
           <div class="chart-container" id="stress-chart">
             ${stressChart(r)}
           </div>
-          <div class="mc-legend" style="margin-top:10px">
-            <span><span style="color:#10b981">┄</span> ${L('P90 (Jalur Optimis)','P90 (Optimistic path)')}</span>
-            <span><span style="color:var(--accent,#34d399)">—</span> ${L('P50 (Median Trajektori)','P50 (Median trajectory)')}</span>
-            <span><span style="color:#ef4444">┄</span> ${L('P10 (Jalur Pesimis)','P10 (Pessimistic shock path)')}</span>
+          <div class="mc-legend stress-mc-legend">
+            <span><span class="tone-pos">┄</span> ${L('P90 (Jalur Optimis)','P90 (Optimistic path)')}</span>
+            <span><span class="tone-accent">—</span> ${L('P50 (Median Trajektori)','P50 (Median trajectory)')}</span>
+            <span><span class="tone-neg">┄</span> ${L('P10 (Jalur Pesimis)','P10 (Pessimistic shock path)')}</span>
           </div>
         </section>
 
@@ -1332,7 +1356,7 @@
             <span class="badge blue" id="stress-mode-badge">${stressConfig.scenarioType.toUpperCase()}</span>
           </div>
 
-          <div style="margin-top:14px">
+          <div class="stress-sliders-wrap">
             ${stressSlider('stress-income-drop', L('Penurunan Pendapatan (%)', 'Income Loss (%)'), 0, 100, 5, Math.round(stressConfig.incomeDropPct * 100), '%', L('Persentase gaji/pemasukan rutin yang hilang', 'Percentage of regular salary/inflows lost'))}
             ${stressSlider('stress-expense-shock', L('Kenaikan Pengeluaran Rutin (%)', 'Expense Inflation Shock (%)'), 0, 100, 5, Math.round(stressConfig.expenseShockPct * 100), '%', L('Inflasi atau kenaikan biaya operasional keluarga', 'Living cost inflation or shock on recurring flows'))}
             ${stressSlider('stress-emergency-cost', L('Biaya Darurat Sekaligus', 'One-Time Emergency Cost'), 0, (state.currency === 'IDR' ? 100000000 : 10000), (state.currency === 'IDR' ? 5000000 : 500), stressConfig.oneTimeEmergencyCost / 100, '', L('Biaya medis/kerusakan mendadak yang memotong kas awal', 'Immediate deductible or lump-sum emergency expense'), money(stressConfig.oneTimeEmergencyCost))}
@@ -1918,8 +1942,8 @@
       L('Kalender Arus Kas & Tagihan Rutin','Recurring Bills & Cash Flow Calendar'),
       L('Pantau seluruh jadwal pemasukan (gaji/payday), tagihan rutin, jatuh tempo kartu, dan langganan dalam visual kalender ala Monarch Money.','Track recurring bills, card due dates, subscriptions, and scheduled paydays in a Monarch Money style visual calendar.'),
       button(L('Tambah langganan','Add subscription'),'bill-new','primary','plus') +
-      (hasSampleIncomes ? button('🧹 ' + L('Bersihkan contoh pemasukan','Clear sample income'), 'incomes-clear-samples', 'danger') : '') +
-      (hasSampleBills ? button('🧹 ' + L('Bersihkan contoh tagihan','Clear sample bills'), 'bills-clear-samples', 'danger') : ''),
+      (hasSampleIncomes ? button(L('Bersihkan contoh pemasukan','Clear sample income'), 'incomes-clear-samples', 'danger', 'delete') : '') +
+      (hasSampleBills ? button(L('Bersihkan contoh tagihan','Clear sample bills'), 'bills-clear-samples', 'danger', 'delete') : ''),
       L('KALENDER & ARUS KAS RUTIN','BILLS & CASH FLOW')
     ) + cashflowSwitcher('calendar');
 
@@ -1935,7 +1959,7 @@
       <div class="calendar-anomaly-hud">
         <div class="calendar-anomaly-head">
           <div class="calendar-anomaly-title">
-            <span class="anomaly-icon-badge">⚡</span>
+            <span class="anomaly-icon-badge">${icon('alert')}</span>
             <div>
               <h3>${L('Radar Anomali Tagihan & Kenaikan Langganan','Bill Anomaly & Subscription Hike Radar')}</h3>
               <small>${L('Mendeteksi kenaikan harga langganan, lonjakan pengeluaran rutin, dan tagihan tersembunyi dari mutasi jurnal Anda.','Detects subscription price increases, unusual spikes, and recurring bills from your ledger.')}</small>
@@ -1947,12 +1971,12 @@
           ${anomalies.hikes.map(h => `
             <div class="anomaly-card hike-card">
               <div class="anomaly-card-top">
-                <span class="anomaly-badge red">🚨 ${L('Kenaikan Harga','Price Hike')} +${h.percent}%</span>
+                <span class="anomaly-badge red">${statusDot('neg')} ${L('Kenaikan Harga','Price Hike')} +${h.percent}%</span>
                 <small>${h.date}</small>
               </div>
               <div class="anomaly-card-main">
                 <div class="anomaly-vendor-info">
-                  <span class="anomaly-emoji">${escape(h.emoji || '🎬')}</span>
+                  <span class="anomaly-emoji">${icon('receipt')}</span>
                   <div>
                     <b>${escape(h.name)}</b>
                     <p>${amount(h.registeredAmount, h.currency)} &rarr; <span class="expense-amount">${amount(h.newAmount, h.currency)}</span> (+${amount(h.diff, h.currency)})</p>
@@ -1960,7 +1984,7 @@
                 </div>
                 <div class="anomaly-actions">
                   <button type="button" class="btn btn-sm btn-primary" data-action="anomaly-apply-hike:${escape(h.id)}:${escape(h.newAmount)}" title="${L('Sesuaikan nominal rencana ke harga baru','Update planned amount to new price')}">
-                    ⚡ ${L('Sesuaikan Rencana','Update Plan')}
+                    ${uiIcon('zap', 'ui-ico ui-ico-sm')} ${L('Sesuaikan Rencana','Update Plan')}
                   </button>
                   <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(encodeURIComponent(h.key))}" title="${L('Abaikan notifikasi ini','Dismiss alert')}">
                     ✕ ${L('Abaikan','Dismiss')}
@@ -1973,12 +1997,12 @@
           ${anomalies.unregistered.map(u => `
             <div class="anomaly-card unreg-card">
               <div class="anomaly-card-top">
-                <span class="anomaly-badge blue">💡 ${L('Langganan Terdeteksi','Detected Subscription')}</span>
+                <span class="anomaly-badge blue">${statusDot('info')} ${L('Langganan Terdeteksi','Detected Subscription')}</span>
                 <small>${u.monthsCount} ${L('bulan berturut-turut','consecutive months')}</small>
               </div>
               <div class="anomaly-card-main">
                 <div class="anomaly-vendor-info">
-                  <span class="anomaly-emoji">🔄</span>
+                  <span class="anomaly-emoji">${icon('refresh')}</span>
                   <div>
                     <b>${escape(u.name)}</b>
                     <p>~${amount(u.estimatedAmount, u.currency)} / ${L('bulan','mo')} · ${L('Tiap tgl','Day')} ${u.day}</p>
@@ -1986,7 +2010,7 @@
                 </div>
                 <div class="anomaly-actions">
                   <button type="button" class="btn btn-sm btn-primary" data-action="anomaly-add-sub:${escape(encodeURIComponent(u.name))}:${u.estimatedAmount}:${u.day}:${escape(encodeURIComponent(u.currency || state.currency))}" title="${L('Tambahkan ke kalender tagihan','Add to recurring calendar')}">
-                    ➕ ${L('Jadikan Tagihan Rutin','Track in Calendar')}
+                    ${uiIcon('plus', 'ui-ico ui-ico-sm')} ${L('Jadikan Tagihan Rutin','Track in Calendar')}
                   </button>
                   <button type="button" class="btn btn-sm btn-subtle" data-action="anomaly-dismiss:${escape(encodeURIComponent(u.key))}">
                     ✕ ${L('Bukan Rutin','Dismiss')}
@@ -1999,12 +2023,12 @@
           ${anomalies.spikes.map(s => `
             <div class="anomaly-card spike-card">
               <div class="anomaly-card-top">
-                <span class="anomaly-badge orange">⚡ ${L('Lonjakan Biaya','Cost Spike')} +${s.percent}%</span>
+                <span class="anomaly-badge orange">${statusDot('warn')} ${L('Lonjakan Biaya','Cost Spike')} +${s.percent}%</span>
                 <small>${s.date}</small>
               </div>
               <div class="anomaly-card-main">
                 <div class="anomaly-vendor-info">
-                  <span class="anomaly-emoji">📈</span>
+                  <span class="anomaly-emoji">${icon('growth')}</span>
                   <div>
                     <b>${escape(s.name)}</b>
                     <p>${amount(s.amount, s.currency)} <small>(rata-rata normal: ${amount(s.avgPast, s.currency)})</small></p>
@@ -2178,9 +2202,81 @@
   let quickAccount='',quickText='',quickReply='';
   let drafts=[],stagedCaptureEntities={accounts:[],cards:[]},captureText='',captureStatus='',captureBusy=false,service={},telegramItems=[],museAnswer='',fxBusy=false,recorder=null,voiceRecognition=null;
 
+  async function computeFileHashes(file){
+    if(!file) return {};
+    if(file._hashes) return file._hashes;
+    const result={};
+    try{
+      let bytes=null;
+      if(typeof file.arrayBuffer==='function'){
+        bytes=new Uint8Array(await file.arrayBuffer());
+      }else if(typeof file.data==='string'&&file.data.length){
+        const raw=typeof Buffer!=='undefined'?Buffer.from(file.data,'base64'):Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
+        bytes=new Uint8Array(raw);
+      }
+      if(bytes&&bytes.length&&typeof crypto!=='undefined'&&crypto.subtle&&typeof crypto.subtle.digest==='function'){
+        const digest=await crypto.subtle.digest('SHA-256',bytes);
+        result.fileHash=Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+      }
+    }catch{}
+    try{
+      const isImg=/^image\/(png|jpe?g|webp)$/i.test(file.type||'');
+      if(isImg&&typeof document!=='undefined'&&typeof Image!=='undefined'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function'){
+        const blob=file instanceof Blob?file:(file.data?new Blob([Uint8Array.from(atob(file.data),c=>c.charCodeAt(0))],{type:file.type}):null);
+        if(blob){
+          const url=URL.createObjectURL(blob);
+          try{
+            const img=await new Promise((res,rej)=>{const el=new Image();el.onload=()=>res(el);el.onerror=rej;el.src=url;});
+            const canvas=document.createElement('canvas');
+            canvas.width=9;canvas.height=8;
+            const ctx=canvas.getContext&&canvas.getContext('2d');
+            if(ctx){
+              ctx.drawImage(img,0,0,9,8);
+              const px=ctx.getImageData(0,0,9,8).data;
+              let bits='';
+              for(let y=0;y<8;y++){
+                for(let x=0;x<8;x++){
+                  const i1=(y*9+x)*4,i2=(y*9+x+1)*4;
+                  const l1=0.299*px[i1]+0.587*px[i1+1]+0.114*px[i1+2];
+                  const l2=0.299*px[i2]+0.587*px[i2+1]+0.114*px[i2+2];
+                  bits+=l1>l2?'1':'0';
+                }
+              }
+              let hex='';
+              for(let i=0;i<64;i+=4)hex+=parseInt(bits.slice(i,i+4),2).toString(16);
+              if(/^[a-f0-9]{16}$/.test(hex))result.dHash=hex;
+            }
+          }finally{
+            try{URL.revokeObjectURL(url);}catch{}
+          }
+        }
+      }
+    }catch{}
+    file._hashes=result;
+    return result;
+  }
+
+  async function precheckFileDuplicate(file){
+    if(!file||!R.checkReceiptFileDuplicate) return null;
+    const hashes=await computeFileHashes(file);
+    if(!hashes.fileHash&&!hashes.dHash) return null;
+    const hit=R.checkReceiptFileDuplicate(state,hashes);
+    if(hit){
+      file._dupWarning=hit;
+      const msg=hit.tx
+        ? L(`⚠️ File "${file.name}" sudah pernah tercatat (${hit.tx.name} · ${hit.tx.date}). Anda bisa menghapusnya dari antrean agar hemat kuota AI.`,`⚠️ File "${file.name}" was already recorded (${hit.tx.name} · ${hit.tx.date}). Remove it from queue to save AI quota.`)
+        : L(`⚠️ File "${file.name}" sudah pernah dicatat lalu dihapus (${hit.reason}).`,`⚠️ File "${file.name}" was previously imported and deleted (${hit.reason}).`);
+      captureStatus=msg;
+      toast(msg);
+      render();
+    }
+    return hit;
+  }
+
   function captureAddFiles(fileList){
     if(!fileList||!fileList.length) return;
     let added=0;
+    const addedFiles=[];
     const existing=new Set(captureFiles.map(f=>`${f.name}-${f.size}`));
     for(let i=0;i<fileList.length;i++){
       const f=fileList[i];
@@ -2191,6 +2287,7 @@
       const key=`${f.name}-${f.size}`;
       if(!existing.has(key)){
         captureFiles.push(f);
+        addedFiles.push(f);
         existing.add(key);
         added++;
       }
@@ -2198,6 +2295,7 @@
     if(added>0){
       successToast(L(`${added} dokumen ditambahkan ke antrean ekstraksi.`,`${added} documents added to extraction queue.`));
       render();
+      addedFiles.forEach(f=>{void precheckFileDuplicate(f);});
     }
   }
 
@@ -2285,10 +2383,11 @@
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
               ${captureFiles.map((f,idx)=>`
-                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid var(--border);">
+                <span class="file-chip" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--panel-muted,rgba(125,125,125,0.08));border-radius:20px;font-size:12px;border:1px solid ${f._dupWarning?'var(--danger,#ef4444)':'var(--border)'};">
                   <span>${f.name.endsWith('.pdf')?'📄':(f.name.endsWith('.csv')?'📊':'🖼️')}</span>
                   <b>${escape(f.name)}</b>
                   <small style="color:var(--muted);">${((f.size||1024)/1024).toFixed(0)} KB</small>
+                  ${f._dupWarning?`<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700" title="${escape(f._dupWarning.reason||'')}">⚠️ ${L('Sudah tercatat','Duplicate file')}</span>`:''}
                   <button type="button" data-action="capture-remove-file:${idx}" style="background:none;border:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:14px;font-weight:bold;line-height:1;" title="${L('Hapus dari antrean','Remove from queue')}">&times;</button>
                 </span>
               `).join('')}
@@ -2413,7 +2512,7 @@
       <div class="draft-diff-hud">
         <div class="draft-diff-hud-head">
           <div class="draft-diff-hud-title">
-            <span class="spark-small">🔍</span>
+            <span class="spark-small">${icon('search')}</span>
             <div>
               <h3>${L('Smart Diff Rekonsiliasi Statement', 'Smart Diff Statement Reconciliation')}</h3>
               <small>${L('Membandingkan mutasi dengan transaksi riil di jurnal agar saldo tidak tercatat ganda.', 'Comparing parsed statement against existing ledger entries to prevent duplicates.')}</small>
@@ -2424,16 +2523,16 @@
               ${L('Semua','All')} (${diff.total})
             </button>
             <button type="button" class="draft-filter-btn green ${draftFilter==='new'?'active':''}" data-action="capture-filter:new" title="${L('Hanya tampilkan mutasi baru yang belum ada di jurnal','Show only new records not yet in ledger')}">
-              🟢 ${L('Baru','New')} (${diff.newCount})
+              ${statusDot('pos')} ${L('Baru','New')} (${diff.newCount})
             </button>
             ${diff.exactMatchCount > 0 ? `
               <button type="button" class="draft-filter-btn red ${draftFilter==='exact'?'active':''}" data-action="capture-filter:exact" title="${L('Mutasi yang sudah 100% klop tercatat di jurnal','Records that exactly match an existing transaction')}">
-                🛑 ${L('Sudah Tercatat','Already in Journal')} (${diff.exactMatchCount})
+                ${statusDot('neg')} ${L('Sudah Tercatat','Already in Journal')} (${diff.exactMatchCount})
               </button>
             ` : ''}
             ${diff.potentialDuplicateCount > 0 ? `
               <button type="button" class="draft-filter-btn orange ${draftFilter==='duplicate'?'active':''}" data-action="capture-filter:duplicate" title="${L('Mutasi dengan tanggal dan nominal berdekatan','Records with matching amount on nearby dates')}">
-                🟡 ${L('Potensi Duplikat','Potential Duplicates')} (${diff.potentialDuplicateCount})
+                ${statusDot('warn')} ${L('Potensi Duplikat','Potential Duplicates')} (${diff.potentialDuplicateCount})
               </button>
             ` : ''}
             ${diff.transferPairCount > 0 ? `
@@ -2466,33 +2565,33 @@
     ` : '';
 
     const stagedNoticeHtml = (stagedCaptureEntities.accounts.length || stagedCaptureEntities.cards.length) ? `
-      <div class="draft-staged-entities" style="background:rgba(52,211,153,0.08);border:1px solid rgba(52,211,153,0.3);border-radius:10px;padding:12px 16px;margin:12px 0;">
-        <b style="display:block;font-size:13px;margin-bottom:6px;">🛡️ ${L('Entitas baru diusulkan AI (belum disimpan ke brankas sampai Anda klik "Simpan yang dipilih")','AI-proposed new entities (not saved to your vault until you click "Save selected")')}</b>
-        ${stagedCaptureEntities.accounts.length ? `<div style="font-size:12px;color:var(--muted);">${L('Akun baru diusulkan:','Proposed new accounts:')} ${stagedCaptureEntities.accounts.map(acc=>`<b>${escape(acc.name)}</b> (${escape(acc.currency)})`).join(', ')}</div>` : ''}
-        ${stagedCaptureEntities.cards.length ? `<div style="font-size:12px;color:var(--muted);margin-top:4px;">${L('Kartu kredit diusulkan:','Proposed credit cards:')} ${stagedCaptureEntities.cards.map(c=>`<b>${escape(c.card.name)}</b> (•••• ${escape(c.card.last4)})`).join(', ')}</div>` : ''}
+      <div class="draft-staged-entities">
+        <b class="draft-staged-title">${uiIcon('shield')} ${L('Entitas baru diusulkan AI (belum disimpan ke brankas sampai Anda klik "Simpan yang dipilih")','AI-proposed new entities (not saved to your vault until you click "Save selected")')}</b>
+        ${stagedCaptureEntities.accounts.length ? `<div class="draft-staged-line">${L('Akun baru diusulkan:','Proposed new accounts:')} ${stagedCaptureEntities.accounts.map(acc=>`<b>${escape(acc.name)}</b> (${escape(acc.currency)})`).join(', ')}</div>` : ''}
+        ${stagedCaptureEntities.cards.length ? `<div class="draft-staged-line">${L('Kartu kredit diusulkan:','Proposed credit cards:')} ${stagedCaptureEntities.cards.map(c=>`<b>${escape(c.card.name)}</b> (•••• ${escape(c.card.last4)})`).join(', ')}</div>` : ''}
       </div>
     ` : '';
 
-    return `<section class="panel panel-pad" style="margin-top:24px">
+    return `<section class="panel panel-pad draft-diff-panel">
       <h2>${L('Tinjau draft','Review drafts')} · ${drafts.length}</h2>
       <p class="note">${L('Duplikasi potensial harus dikonfirmasi dengan alasan. Statement historis secara default hanya dicatat ke jurnal agar saldo snapshot tidak dihitung dua kali.','Potential duplicates need confirmation with a reason. Historical statements default to journal-only to avoid counting snapshot balances twice.')}</p>
       ${stagedNoticeHtml}
       ${diffHudHtml}
       ${errorDrafts.length > 0 ? `
-        <div class="draft-error-alert" style="background:rgba(239,68,68,0.12);border:1px solid var(--danger,#ef4444);border-radius:10px;padding:12px 16px;margin:12px 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div style="display:flex;align-items:center;gap:10px">
-            <span style="font-size:22px">⚠️</span>
+        <div class="draft-error-alert">
+          <div class="draft-error-alert-head">
+            <span class="draft-error-alert-icon">${icon('alert')}</span>
             <div>
-              <b style="color:var(--danger,#ef4444);font-size:14px;display:block">
+              <b class="draft-error-alert-title">
                 ${L(`Terdapat ${errorDrafts.length} baris yang perlu dilengkapi sebelum dapat disimpan`, `There are ${errorDrafts.length} rows that need attention before saving`)}
               </b>
-              <small style="color:var(--muted);font-size:12.5px">
+              <small class="draft-error-alert-sub">
                 ${L('Misal: Akun tujuan transfer belum dipilih, nominal kosong, atau alasan duplikat belum diisi.', 'E.g. Transfer destination missing, zero amount, or duplicate reason needed.')}
               </small>
             </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn btn-sm" data-action="capture-jump-error" style="background:var(--danger,#ef4444);color:#fff;border:none;font-weight:600">
+          <div class="draft-error-alert-actions">
+            <button type="button" class="btn btn-sm draft-btn-danger" data-action="capture-jump-error">
               ${L('Lompat ke Baris Bermasalah →','Jump to Error Row →')}
             </button>
             <button type="button" class="btn btn-sm btn-subtle" data-action="capture-transfers-to-expense" title="${L('Ubah semua baris transfer tanpa akun tujuan menjadi Pengeluaran biasa','Convert all incomplete transfers to regular expenses')}">
@@ -2506,53 +2605,73 @@
       ` : ''}
       <div class="draft-batch-bar">
         <span class="draft-batch-title">${L('Pilihan cepat:','Quick select:')}</span>
-        ${diff ? `<button type="button" class="btn-subtle" data-action="capture-select-new" style="border-color:var(--green);color:var(--green);font-weight:700">🟢 ${L('Hanya Transaksi Baru','New only')} (${diff.newCount})</button>` : ''}
-        <button type="button" class="btn-subtle" data-action="capture-select-clean" title="${L('Centang baris yang bukan duplikat','Select only non-duplicate rows')}">🛡️ ${L('Pilih yang Aman','Clean only')}</button>
-        <button type="button" class="btn-subtle" data-action="capture-select-all">☑️ ${L('Pilih Semua','All')}</button>
-        <button type="button" class="btn-subtle" data-action="capture-deselect-all">⬜ ${L('Batal Semua','None')}</button>
-        ${errorDrafts.length > 0 ? `<button type="button" class="btn-subtle" data-action="capture-jump-error" style="color:var(--danger,#ef4444);font-weight:700" title="${L('Lompat ke baris yang memiliki pesan error','Jump to row with error')}">⚠️ ${errorDrafts.length} ${L('Perlu Dilengkapi (Lompat)','Action Required (Jump)')}</button>` : ''}
+        ${diff ? `<button type="button" class="btn-subtle draft-btn-new" data-action="capture-select-new">${statusDot('pos')} ${L('Hanya Transaksi Baru','New only')} (${diff.newCount})</button>` : ''}
+        <button type="button" class="btn-subtle" data-action="capture-select-clean" title="${L('Centang baris yang bukan duplikat','Select only non-duplicate rows')}">${uiIcon('shield', 'ui-ico ui-ico-sm')} ${L('Pilih yang Aman','Clean only')}</button>
+        <button type="button" class="btn-subtle" data-action="capture-select-all">${uiIcon('check', 'ui-ico ui-ico-sm')} ${L('Pilih Semua','All')}</button>
+        <button type="button" class="btn-subtle" data-action="capture-deselect-all">${uiIcon('x', 'ui-ico ui-ico-sm')} ${L('Batal Semua','None')}</button>
+        ${errorDrafts.length > 0 ? `<button type="button" class="btn-subtle draft-btn-danger-text" data-action="capture-jump-error" title="${L('Lompat ke baris yang memiliki pesan error','Jump to row with error')}">${uiIcon('alert', 'ui-ico ui-ico-sm')} ${errorDrafts.length} ${L('Perlu Dilengkapi (Lompat)','Action Required (Jump)')}</button>` : ''}
       </div>
       ${drafts.map((d,i)=>{
-        const matches=R.duplicates(state,d);
         const item=diff ? diff.items[i] : null;
+        const matches=item ? item.duplicates : R.duplicates(state,d);
 
         // Apply tab filter if active
         if(draftFilter==='new' && item && item.status!=='new') return '';
         if(draftFilter==='exact' && item && item.status!=='exact_match') return '';
-        if(draftFilter==='duplicate' && item && item.status!=='potential_duplicate') return '';
-        if(draftFilter==='transfer' && item && item.status!=='transfer_counterpart' && d.kind!=='transfer') return '';
+        if(draftFilter==='duplicate' && item && !['potential_duplicate','receipt_match'].includes(item.status)) return '';
+        if(draftFilter==='transfer' && item && !['transfer_counterpart','merge_to_transfer'].includes(item.status) && d.kind!=='transfer') return '';
 
         const rowHasError = Boolean(d.errors && Object.keys(d.errors).length > 0);
         const otherAccounts = state.accounts.filter(a=>a.id!==d.accountId);
 
-        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact');
-        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact');
+        const mergeMatch = matches.find(m=>m.type==='merge_to_transfer');
+        const receiptMatch = matches.find(m=>m.type==='receipt_match' || m.type==='receipt_exact');
+        const isTransferMatch = matches.some(m=>m.type==='transfer_counterpart' || m.type==='transfer_exact' || m.type==='merge_to_transfer');
+        const isExact = matches.some(m=>m.isExact || m.reason==='Exact match' || m.type==='transfer_exact' || m.type==='receipt_exact');
         const statusBadge = matches.length
-          ? (isTransferMatch
-              ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
-              : (isExact 
-                  ? `<span class="badge red" style="background:rgba(239,68,68,0.15);color:#ef4444;font-weight:700">🛑 ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
-                  : `<span class="badge orange" style="background:rgba(245,158,11,0.15);color:#f59e0b;font-weight:700">🟡 ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`))
-          : `<span class="badge green" style="background:rgba(16,185,129,0.15);color:#10b981;font-weight:700">🟢 ${L('Transaksi Baru','New Record')}</span>`;
+          ? (mergeMatch
+              ? `<span class="badge blue">⇄ ${L('Gabungkan Jadi Transfer','Merge Into Transfer')}${mergeMatch.feeAmount?` (+${L('Biaya','Fee')})`:''}</span>`
+              : (isTransferMatch
+                  ? `<span class="badge blue">⇄ ${isExact ? L('Transfer sudah tercatat (Klop)','Transfer match (Exact)') : L('Pasangan transfer terdeteksi','Transfer counterpart detected')} · ${matches.length}</span>`
+                  : (receiptMatch && receiptMatch.type==='receipt_exact'
+                      ? `<span class="badge red draft-badge-exact">${statusDot('neg')} ${L('Struk Sudah Tercatat','Receipt Already Recorded')}</span>`
+                      : (receiptMatch
+                          ? `<span class="badge orange draft-badge-dup">${statusDot('warn')} ${L('Cocok dengan Mutasi Bank','Matches Bank Entry')} (${receiptMatch.score||0}%)</span>`
+                          : (isExact 
+                              ? `<span class="badge red draft-badge-exact">${statusDot('neg')} ${L('Sudah Ada di Jurnal (Klop 100%)','Already in Journal (Exact Match)')}</span>`
+                              : `<span class="badge orange draft-badge-dup">${statusDot('warn')} ${L('Potensi duplikasi','Potential duplicate')} · ${matches.length}</span>`)))))
+          : `<span class="badge green draft-badge-new">${statusDot('pos')} ${L('Transaksi Baru','New Record')}</span>`;
 
         const diffInspector = matches.length ? `
           <div class="draft-diff-inspector">
             <div class="draft-diff-inspector-head">
-              <span>🔍 <b>${L('Perbandingan Transaksi Tercatat di Jurnal:','Journal Comparison:')}</b></span>
-              <small style="color:var(--muted)">${escape(matches.map(m=>m.reason).join('; '))}</small>
+              <span class="draft-diff-inspector-title">${uiIcon('search', 'ui-ico ui-ico-sm')} <b>${L('Perbandingan Transaksi Tercatat di Jurnal:','Journal Comparison:')}</b></span>
+              <small class="tone-muted">${escape(matches.map(m=>m.reason).join('; '))}</small>
             </div>
             ${matches.map(m=>{
               const tx = m.tx;
               if(!tx) return `<div class="draft-diff-match-row"><small>${escape(m.reason)}</small></div>`;
+              const txAcc = getAccount(tx.accountId);
               return `<div class="draft-diff-match-row">
-                <span class="diff-tx-date">📅 ${escape(tx.date)}</span>
+                <span class="diff-tx-date">${uiIcon('calendar', 'ui-ico ui-ico-sm')} ${escape(tx.date)}</span>
                 <strong class="diff-tx-name">${user(tx.name)}</strong>
-                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, d.currency)}</span>
+                ${txAcc?`<span class="badge">${escape(txAcc.name)}</span>`:''}
+                <span class="diff-tx-amount ${tx.kind==='expense'?'negative':'positive'}">${tx.kind==='expense'?'-':'+'}${money(tx.amount, false, tx.currency || d.currency)}</span>
                 <span class="badge">${escape(tx.category || 'Uncategorized')}</span>
-                <small style="color:var(--muted)">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-2 hari)','Nearby date')}</small>
+                <small class="tone-muted">${tx.date === d.date ? L('✓ Tanggal persis sama','✓ Same date') : L('Tanggal berdekatan (±1-5 hari)','Nearby date')}</small>
               </div>`;
             }).join('')}
             <div class="draft-diff-inspector-actions">
+              ${mergeMatch && mergeMatch.tx ? `
+                <button type="button" class="btn btn-sm primary" data-action="capture-merge-transfer:${i}:${escape(mergeMatch.tx.id)}" title="${L('Ubah transaksi lama & mutasi ini menjadi 1 Transfer antar rekening tanpa pencatatan ganda','Promote existing transaction and this counterpart into 1 inter-account Transfer without double-counting')}">
+                  ⇄ ${L('Gabungkan Jadi 1 Transfer','Merge Into 1 Transfer')}${mergeMatch.feeAmount ? ` (+${L('Biaya','Fee')} ${money(mergeMatch.feeAmount, false, d.currency)})` : ''}
+                </button>
+              ` : ''}
+              ${receiptMatch && receiptMatch.type==='receipt_match' ? `
+                <button type="button" class="btn btn-sm primary" data-action="ops-receipt:${i}" title="${L('Tautkan struk ke transaksi bank/kartu ini tanpa membuat transaksi baru','Link receipt metadata to this bank/card transaction without creating a duplicate')}">
+                  🧾 ${L('Tautkan Struk ke Transaksi Ini','Link Receipt to This Transaction')}
+                </button>
+              ` : ''}
               <button type="button" class="btn btn-sm btn-subtle" data-action="capture-resolve-dup:${i}:skip" title="${L('Jangan impor mutasi ini agar saldo akun tidak bertambah/berkurang dua kali','Skip importing this row')}">
                 ${L('✕ Lewati / Jangan Impor (Disarankan)','✕ Skip / Don\'t Import (Recommended)')}
               </button>
@@ -2563,32 +2682,42 @@
           </div>
         ` : '';
 
+        const singleTransferHint = (!mergeMatch && d.suggestedTransfer && d.kind!=='transfer') ? `
+          <div class="draft-transfer-hint" style="margin-top:8px;padding:8px 12px;border-radius:8px;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.28);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <small>⇄ <b>${L('Terdeteksi Transfer ke Akun Sendiri:','Detected Own-Account Transfer:')}</b> ${escape(d.suggestedTransfer.matchedAccountName)} <span style="color:var(--muted)">(${escape(d.suggestedTransfer.reason)})</span></small>
+            <button type="button" class="btn btn-sm" data-action="capture-apply-transfer:${i}">${L('⇄ Ubah Jadi Transfer','⇄ Convert to Transfer')}</button>
+          </div>
+        ` : '';
+
+        const hasReceiptLinks = OPS.receiptMatches(state,d,state.activeView,{crossAccount:true}).length > 0;
+
         return `<div class="draft-row ${rowHasError?'draft-row-has-error':''}" id="draft-row-${i}">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <div class="draft-row-head">
             <label><input type="checkbox" data-draft="${i}" data-key="selected" ${d.selected?'checked':''}> ${L('Simpan baris','Save row')} ${i+1}</label>
-            ${OPS.receiptMatches(state,d).length?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
+            ${hasReceiptLinks?button(L('Cocokkan struk','Match receipt'),'ops-receipt:'+i):''}
             ${statusBadge}
             ${d.kind==='transfer'?`<span class="badge blue">⇄ Transfer</span>`:''}
-            ${rowHasError?`<span class="badge danger" style="background:var(--danger,#ef4444);color:#fff;font-weight:700">⚠️ ${L('Perlu Dilengkapi','Action Required')}</span>`:''}
+            ${d.receiptNo?`<span class="badge">${L('Struk','Receipt')} #${escape(d.receiptNo)}</span>`:''}
+            ${rowHasError?`<span class="badge danger draft-badge-error">${uiIcon('alert', 'ui-ico ui-ico-sm')} ${L('Perlu Dilengkapi','Action Required')}</span>`:''}
           </div>
           <div class="capture-controls">
             <label>${L('Deskripsi','Description')}
               <input id="draft-name-${i}" data-draft="${i}" data-key="name" class="${d.errors?.name?'field-invalid':''}" value="${escape(d.name)}" maxlength="120">
-              ${d.errors?.name?`<div class="inline-field-error" id="draft-err-name-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.name)}</span></div>`:''}
+              ${d.errors?.name?`<div class="inline-field-error" id="draft-err-name-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.name)}</span></div>`:''}
             </label>
             <label>${L('Tanggal','Date')}
               <input id="draft-date-${i}" type="date" data-draft="${i}" data-key="date" class="${d.errors?.date?'field-invalid':''}" value="${escape(d.date)}">
-              ${d.errors?.date?`<div class="inline-field-error" id="draft-err-date-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.date)}</span></div>`:''}
+              ${d.errors?.date?`<div class="inline-field-error" id="draft-err-date-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.date)}</span></div>`:''}
             </label>
             <label>${L('Nominal','Amount')} · ${escape(d.currency)}
               <input id="draft-amount-${i}" type="number" min="0.01" step="0.01" data-draft="${i}" data-key="amount" class="${d.kind==='expense'?'expense-amount':''} ${d.errors?.amount?'field-invalid':''}" value="${d.amount/100}">
-              ${d.errors?.amount?`<div class="inline-field-error" id="draft-err-amount-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.amount)}</span></div>`:''}
+              ${d.errors?.amount?`<div class="inline-field-error" id="draft-err-amount-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.amount)}</span></div>`:''}
             </label>
             <label>${L('Akun','Account')}
               <select id="draft-accountId-${i}" data-draft="${i}" data-key="accountId" class="${d.errors?.accountId?'field-invalid':''}">
                 ${[...state.accounts,...stagedCaptureEntities.accounts.filter(sa=>!state.accounts.some(ea=>ea.id===sa.id))].map(a=>`<option value="${escape(a.id)}" ${a.id===d.accountId?'selected':''}>${escape(a.name)} (${escape(a.currency)})${stagedCaptureEntities.accounts.some(sa=>sa.id===a.id)?' · '+L('Usulan Baru','Proposed'):''}</option>`).join('')}
               </select>
-              ${d.errors?.accountId?`<div class="inline-field-error" id="draft-err-accountId-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.accountId)}</span></div>`:''}
+              ${d.errors?.accountId?`<div class="inline-field-error" id="draft-err-accountId-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.accountId)}</span></div>`:''}
             </label>
             <label>${L('Jenis','Type')}
               <select id="draft-kind-${i}" data-draft="${i}" data-key="kind">
@@ -2603,37 +2732,75 @@
                   <select id="draft-targetId-${i}" data-draft="${i}" data-key="targetId" class="field-invalid">
                     <option value="">${L('Tidak ada akun lain (tambah akun dulu)','No other accounts (add account first)')}</option>
                   </select>
-                  <div class="inline-field-error" id="draft-err-targetId-${i}"><span style="font-size:14px">⚠️</span><span>${L('Transfer butuh minimal 2 akun. Tambah akun tujuan atau ubah jenis.','Transfer requires 2 accounts. Add destination account or change type.')}</span></div>
+                  <div class="inline-field-error" id="draft-err-targetId-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${L('Transfer butuh minimal 2 akun. Tambah akun tujuan atau ubah jenis.','Transfer requires 2 accounts. Add destination account or change type.')}</span></div>
                 `:`
                   <select id="draft-targetId-${i}" data-draft="${i}" data-key="targetId" class="${d.errors?.targetId?'field-invalid':''}">
                     <option value="">${L('— Pilih Akun Tujuan Transfer —','— Select Destination Account —')}</option>
                     ${otherAccounts.map(a=>`<option value="${a.id}" ${a.id===d.targetId?'selected':''}>${escape(a.name)} (${a.currency})</option>`).join('')}
                   </select>
-                  ${d.errors?.targetId?`<div class="inline-field-error" id="draft-err-targetId-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.targetId)}</span></div>`:''}
+                  ${d.errors?.targetId?`<div class="inline-field-error" id="draft-err-targetId-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.targetId)}</span></div>`:''}
                 `}
               </label>
             `:''}
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div class="draft-row-footer">
             <label><input type="checkbox" data-draft="${i}" data-key="affectBalance" ${d.affectBalance?'checked':''}> ${L('Perbarui saldo akun','Update account balance')}</label>
-            ${d.kind!=='transfer'?`<label class="draft-rule-toggle" title="${L('Simpan sebagai aturan otomatis di Operations agar transaksi serupa otomatis bersih','Save as auto-rule in Operations so future transactions are automatically cleaned')}"><input type="checkbox" data-draft="${i}" data-key="saveAsRule" ${d.saveAsRule?'checked':''}> <span>⚡ ${L('Ingat aturan ini','Remember rule')}</span></label>`:''}
+            ${d.kind!=='transfer'?`<label class="draft-rule-toggle" title="${L('Simpan sebagai aturan otomatis di Operations agar transaksi serupa otomatis bersih','Save as auto-rule in Operations so future transactions are automatically cleaned')}"><input type="checkbox" data-draft="${i}" data-key="saveAsRule" ${d.saveAsRule?'checked':''}> <span class="draft-rule-label">${uiIcon('zap', 'ui-ico ui-ico-sm')} ${L('Ingat aturan ini','Remember rule')}</span></label>`:''}
           </div>
           <label>${L('Alasan menyimpan jika terindikasi duplikat','Reason to save if flagged as a duplicate')}
             <input id="draft-duplicateReason-${i}" data-draft="${i}" data-key="duplicateReason" class="${d.errors?.duplicateReason?'field-invalid':''}" value="${escape(d.duplicateReason||'')}" maxlength="200" placeholder="${matches.length?L('Wajib diisi jika tetap ingin menyimpan baris terduplikasi','Required if keeping this duplicate record'):''}">
-            ${d.errors?.duplicateReason?`<div class="inline-field-error" id="draft-err-duplicateReason-${i}"><span style="font-size:14px">⚠️</span><span>${escape(d.errors.duplicateReason)}</span></div>`:''}
+            ${d.errors?.duplicateReason?`<div class="inline-field-error" id="draft-err-duplicateReason-${i}">${uiIcon('alert', 'ui-ico ui-ico-sm')}<span>${escape(d.errors.duplicateReason)}</span></div>`:''}
           </label>
+          ${singleTransferHint}
           ${diffInspector}
         </div>`;
-      }).filter(Boolean).join('') || `<div class="empty" style="padding:24px;text-align:center">${L('Tidak ada baris pada filter ini. Pilih filter "Semua" untuk melihat seluruh mutasi.','No rows in this filter. Switch to "All" to view all records.')}</div>`}
+      }).filter(Boolean).join('') || `<div class="empty draft-empty-filter">${L('Tidak ada baris pada filter ini. Pilih filter "Semua" untuk melihat seluruh mutasi.','No rows in this filter. Switch to "All" to view all records.')}</div>`}
       <div class="button-group">
         ${button(L('Periksa duplikasi lagi','Recheck duplicates'),'capture-review')}
-        ${drafts.length>1?button(L('⚡ Pasangkan Transfer Otomatis','⚡ Auto-Pair Transfers'),'capture-pair-transfers'):''}
+        ${drafts.length>1?button(L('Pasangkan Transfer Otomatis','Auto-Pair Transfers'),'capture-pair-transfers','','zap'):''}
         ${button(L('Simpan yang dipilih','Save selected'),'capture-save','primary')}
         ${button(L('Buang draft','Discard drafts'),'capture-clear')}
       </div>
     </section>`;
   }
-  function draftText(text,source='text',inboxId=null,context=null){const detected=R.detectBankStatement?R.detectBankStatement(text):null;let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);if(!context&&detected){const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));if(m){a=m;captureAccount=m.id;}}if(!a)a=getAccount(captureAccount)||state.accounts[0];if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));const historical=context?context.historical:$('#capture-kind')?.value==='statement';let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:undefined,category:d.category||'Imported',affectBalance:!historical}));if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);draftFilter='all';drafts=parsed.map(d=>({...d,selected:!R.duplicates(state,d).length}));captureText=text;if(drafts.length){captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);}else{captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');}navigate('capture');}
+  function draftText(text,source='text',inboxId=null,context=null){
+    const detected=R.detectBankStatement?R.detectBankStatement(text):null;
+    let a=context?getAccount(context.accountId):getAccount($('#capture-account')?.value);
+    if(!context&&detected){
+      const kws={gopay:['gopay','go-pay','gojek'],ovo:['ovo'],dana:['dana'],shopeepay:['shopeepay','shopee'],mandiri:['mandiri'],bca:['bca'],bri:['bri'],bri_kk:['bri'],seabank:['seabank'],jago:['jago']}[detected.type]||[];
+      const m=state.accounts.find(acc=>kws.some(k=>acc.name.toLowerCase().includes(k))||(detected.type in {gopay:1,ovo:1,dana:1,shopeepay:1}&&acc.type==='E-Wallet'&&kws.some(k=>acc.name.toLowerCase().includes(k))));
+      if(m){a=m;captureAccount=m.id;}
+    }
+    if(!a)a=getAccount(captureAccount)||state.accounts[0];
+    if(!a)throw Error(L('Tambahkan akun terlebih dahulu','Add an account first'));
+    const historical=context?context.historical:$('#capture-kind')?.value==='statement';
+    let parsed=R.parse(text,a.currency,date()).slice(0,500).map((d,i)=>({...d,accountId:a.id,source,inboxId,sourceKey:inboxId?'telegram-'+inboxId+'-'+i:d.sourceKey,category:d.category||'Imported',affectBalance:!historical}));
+    if(context?.fileHashes&&parsed.length===1){
+      if(context.fileHashes.fileHash)parsed[0].fileHash=context.fileHashes.fileHash;
+      if(context.fileHashes.dHash)parsed[0].dHash=context.fileHashes.dHash;
+    }
+    if(!inboxId&&R.assignRowFingerprints){
+      parsed=R.assignRowFingerprints(parsed,a.id);
+    }
+    if(R.pairTransferDrafts&&parsed.length>1)parsed=R.pairTransferDrafts(parsed,state.accounts);
+    if(R.inferSingleSideTransfer){
+      parsed=parsed.map(d=>{
+        if(d.kind==='transfer')return d;
+        const st=R.inferSingleSideTransfer(d,state);
+        return st?{...d,suggestedTransfer:st}:d;
+      });
+    }
+    draftFilter='all';
+    const preDiff=R.diffReconciliation?R.diffReconciliation(state,parsed,a.id):null;
+    drafts=parsed.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
+    captureText=text;
+    if(drafts.length){
+      captureStatus=detected?L(`⚡ Terdeteksi: ${detected.bank} · ${drafts.length} transaksi siap ditinjau.`,`⚡ Detected: ${detected.bank} · ${drafts.length} transactions ready for review.`):L(`${drafts.length} draft siap ditinjau.`,`${drafts.length} drafts ready for review.`);
+    }else{
+      captureStatus=L('Nominal tidak ditemukan. Koreksi teks atau catat manual.','No amount found. Correct the text or record manually.');
+    }
+    navigate('capture');
+  }
   async function fileData(selectedFile){
     const f=selectedFile||$('#capture-file')?.files?.[0]||quickAttachment;
     if(!f)throw Error(L('Pilih file maksimal 8 MB','Choose a file up to 8 MB'));
@@ -2733,9 +2900,11 @@
         }
       }
 
-      if(d.sourceKey && next.transactions.some(t => t.sourceKey === d.sourceKey)){
-        d.errors = { name: L('Baris sumber ini sudah disimpan','This source row has already been saved') };
-        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber ini sudah pernah disimpan`,`Row #${idx+1}: This source row has already been saved`) };
+      const keyExistsIn=(st,k)=>st.operations?.tombstones?.includes(k)||st.transactions.some(t=>t.sourceKey===k||(t.sourceKeys||[]).includes(k)||(t.receipts||[]).some(r=>r.sourceKey===k||(r.fileHash&&`sha256:${r.fileHash}`===k)||(r.receiptNo&&`rcpt:${String(r.receiptNo).toLowerCase()}`===k)));
+      const hardKeys=[d.sourceKey&&!String(d.sourceKey).startsWith('fp:')?d.sourceKey:null,...(d.sourceKeys||[]).filter(k=>!String(k).startsWith('fp:')),d.fileHash?`sha256:${d.fileHash}`:null,d.receiptNo?`rcpt:${String(d.receiptNo).toLowerCase()}`:null].filter(Boolean);
+      if(hardKeys.some(k=>keyExistsIn(next,k))){
+        d.errors = { name: L('Baris sumber atau struk ini sudah disimpan','This source row or receipt has already been saved') };
+        firstError = { idx, field: 'name', message: L(`Baris #${idx+1}: Baris sumber atau struk ini sudah pernah disimpan`,`Row #${idx+1}: This source row or receipt has already been saved`) };
         break;
       }
 
@@ -2744,6 +2913,13 @@
         d.errors = { duplicateReason: L('Duplikasi potensial: masukkan alasan sebelum menyimpan','Potential duplicate: enter a reason before saving') };
         firstError = { idx, field: 'duplicateReason', message: L(`Baris #${idx+1}: Duplikasi potensial: masukkan alasan sebelum menyimpan`,`Row #${idx+1}: Potential duplicate: enter a reason before saving`) };
         break;
+      }
+      // If user explicitly provided a duplicateReason to confirm a separate real transaction with identical fields, advance the soft fp: occurrence suffix
+      if(d.sourceKey&&String(d.sourceKey).startsWith('fp:')&&String(d.duplicateReason||'').trim()&&keyExistsIn(next,d.sourceKey)){
+        const basePrefix=String(d.sourceKey).replace(/:\d+$/,'');
+        let seq=1;
+        while(keyExistsIn(next,`${basePrefix}:${seq}`))seq++;
+        d.sourceKey=`${basePrefix}:${seq}`;
       }
     }
 
@@ -2764,7 +2940,17 @@
         }
       }
       const tx={id:uid(),name:d.name.trim().slice(0,120),date:d.date,kind:d.kind,amount:d.amount,accountId:d.accountId,currency:d.currency,category:d.kind==='transfer'?'Transfer':d.category,source:d.source,sourceKey:d.sourceKey,balanceApplied:d.affectBalance,duplicateReason:d.duplicateReason||''};
+      if(Array.isArray(d.sourceKeys)&&d.sourceKeys.length)tx.sourceKeys=d.sourceKeys.slice(0,10);
       if(d.kind==='transfer')tx.targetId=d.targetId;
+      if(d.fileHash||d.dHash||d.receiptNo||d.rrn||d.paymentHint){
+        const rec={text:d.name.trim().slice(0,2000),date:d.date,source:d.source||'capture'};
+        if(d.fileHash&&/^[a-f0-9]{64}$/i.test(d.fileHash))rec.fileHash=d.fileHash.toLowerCase();
+        if(d.dHash&&/^[a-f0-9]{16}$/i.test(d.dHash))rec.dHash=d.dHash.toLowerCase();
+        if(d.receiptNo)rec.receiptNo=String(d.receiptNo).slice(0,80);
+        if(d.rrn)rec.rrn=String(d.rrn).slice(0,64);
+        if(d.paymentHint)rec.paymentHint=String(d.paymentHint).slice(0,80);
+        tx.receipts=[rec];
+      }
       E.applyTransaction(next,tx);
     }
     E.validate(next);localStorage.setItem(storageKey,JSON.stringify(next));state=next;const ids=[...new Set(chosen.map(d=>d.inboxId).filter(x=>x!==null&&x!==undefined))].filter(id=>drafts.filter(d=>d.inboxId===id).every(d=>chosen.includes(d)||state.transactions.some(t=>t.sourceKey===d.sourceKey)));drafts=[];stagedCaptureEntities={accounts:[],cards:[]};captureText='';save();for(const id of ids)api('telegram/ack',{id}).catch(()=>toast(L('Tersimpan lokal; ack Telegram gagal. Baris sumber tetap dilindungi dari impor ulang.','Saved locally; Telegram acknowledgement failed. Source rows remain protected from reimport.')));
@@ -2801,7 +2987,7 @@
     if(name==='ops-policy'){const a=getAccount(id),mode=a.balancePolicy==='ledger'?'snapshot':'ledger';confirmAction(L('Ubah kebijakan saldo?','Change balance policy?'),L('Beralih ke snapshot mempertahankan saldo dan menjadikan jurnal terkait historis, termasuk kedua sisi transfer. Kembali ke ledger hanya memengaruhi catatan baru.','Switching to snapshot preserves balances and marks linked entries historical, including both sides of transfers. Returning to ledger affects new records only.'),()=>persistCorrection(OPS.policy(state,id,mode)));return;}
     if(name==='ops-balance'){const a=getAccount(id);openModal(L('Rekonsiliasi ','Reconcile ')+a.name,form(field(L('Saldo statement','Statement balance'),'balance',a.balance/100,'number','required')+field(L('Tanggal saldo','Balance date'),'date',date(),'date','required')+field(L('Sumber','Source'),'source',a.observed?.source||'Manual statement','text','required maxlength="120"'),'Save',L('Jurnal terkait akan menjadi historis. Selisih dicatat di riwayat, bukan sebagai income/expense.','Linked journal entries become historical. Differences enter change history, not income/expense.')),d=>{persistCorrection(OPS.reconcile(OPS.policy(state,id,'snapshot'),id,E.cents(d.balance),d.date,requireText(d.source)));successToast(L('Saldo berhasil direkonsiliasi.','Balance reconciled.'));});return;}
     if(name==='ops-recurring'){const c=OPS.recurring(state)[Number(id)];if(c)confirmAction(L('Tambah ke rencana bulanan?','Add to monthly plan?'),`${user(c.name)} · ${money(c.monthlyAmount,false,c.currency)}<p>${L('Ini mengubah baseline Forecast tanpa memindahkan uang.','This changes the Forecast baseline without moving money.')}</p>`,()=>persistCorrection(OPS.acceptRecurring(state,c.key,uid())));return;}
-    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d);openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name)}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
+    if(name==='ops-receipt'){const d=drafts[Number(id)],matches=OPS.receiptMatches(state,d,state.activeView,{crossAccount:true});openModal(L('Cocokkan dengan transaksi','Match to transaction'),form(field(L('Transaksi yang sesuai','Matching transaction'),'transactionId','','select',matches.map(t=>`<option value="${t.id}">${escape(t.date+' · '+t.name+(getAccount(t.accountId)?' · '+getAccount(t.accountId).name:'')+(t.crossAccount?' ['+L('Lintas Akun','Cross-Account')+']':''))}</option>`).join('')),'Link receipt',L('Menautkan metadata struk ke catatan yang sudah ada tanpa menambah transaksi atau mengubah saldo. File asli belum disimpan.','Links receipt metadata to an existing record without adding transactions or changing balances. Original files are not retained.')),data=>{persistCorrection(OPS.attachReceipt(state,data.transactionId,d,state.activeView,{crossAccount:true}));drafts.splice(Number(id),1);successToast(L('Struk ditautkan; tidak ada transaksi baru.','Receipt linked; no new transaction.'));});return;}
   }
 
   function integrations(){
@@ -3152,6 +3338,37 @@
       }
       break;
     }
+    case 'capture-merge-transfer':{
+      const idx = parseInt(id, 10);
+      const txId = extra;
+      if (!isNaN(idx) && drafts[idx] && txId) {
+        const d = drafts[idx];
+        persistCorrection(OPS.mergeTransfer(state, txId, d));
+        drafts.splice(idx, 1);
+        render();
+        successToast(L('Berhasil digabungkan menjadi 1 Transfer antar rekening tanpa pencatatan ganda.', 'Merged into 1 inter-account Transfer without double-counting.'));
+      }
+      break;
+    }
+    case 'capture-apply-transfer':{
+      const idx = parseInt(id, 10);
+      const d = !isNaN(idx) ? drafts[idx] : null;
+      if (d && d.suggestedTransfer) {
+        const st = d.suggestedTransfer;
+        d.kind = 'transfer';
+        d.accountId = st.accountId;
+        d.targetId = st.targetId;
+        d.category = 'Transfer';
+        delete d.suggestedTransfer;
+        if (d.errors) {
+          delete d.errors.targetId;
+          if (!Object.keys(d.errors).length) delete d.errors;
+        }
+        render();
+        toast(L(`Baris #${idx + 1} diubah menjadi Transfer Antar Akun (${st.matchedAccountName}).`, `Row #${idx + 1} converted to Inter-Account Transfer (${st.matchedAccountName}).`));
+      }
+      break;
+    }
     case 'capture-pair-transfers':{
       const beforeLen=drafts.length;
       drafts=R.pairTransferDrafts(drafts,state.accounts);
@@ -3412,7 +3629,7 @@
           }
         };
 
-        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai') => {
+        const normalizeDraft = (d, targetAcc, fi, i, prefix='ai', fileMeta=null) => {
           let kind = d.kind || 'expense';
           let targetId = d.targetId || undefined;
           if(kind === 'transfer'){
@@ -3438,7 +3655,8 @@
               targetId = undefined;
             }
           }
-          return {
+          const recMeta = R.extractReceiptMetadata ? R.extractReceiptMetadata(d.rawText || d.name || '') : {};
+          const row = {
             id: uid(),
             name: d.name,
             date: d.date || date(),
@@ -3449,15 +3667,24 @@
             accountId: targetAcc.id,
             targetId,
             source: 'ai-statement',
-            sourceKey: `${prefix}-${Date.now()}-${fi}-${i}`,
+            sourceKey: d.sourceKey || undefined,
             affectBalance: !historical,
             selected: true
           };
+          if(d.receiptNo || recMeta.receiptNo) row.receiptNo = d.receiptNo || recMeta.receiptNo;
+          if(d.rrn || recMeta.rrn) row.rrn = d.rrn || recMeta.rrn;
+          if(d.txTime || recMeta.txTime) row.txTime = d.txTime || recMeta.txTime;
+          if(d.paymentHint || recMeta.paymentHint) row.paymentHint = d.paymentHint || recMeta.paymentHint;
+          if(d.last4 || recMeta.last4) row.last4 = d.last4 || recMeta.last4;
+          if(fileMeta?.fileHash) row.fileHash = fileMeta.fileHash;
+          if(fileMeta?.dHash) row.dHash = fileMeta.dHash;
+          return row;
         };
 
         if(captureFiles.length>0){
           for(let fi=0;fi<captureFiles.length;fi++){
             const curObj=captureFiles[fi];
+            const fileHashes=await computeFileHashes(curObj);
             const file=await fileData(curObj);
             captureStatus=L(`Menganalisis dokumen (${fi+1}/${captureFiles.length}): ${file.name} dengan ${providerLabel}…`,`Analyzing document (${fi+1}/${captureFiles.length}): ${file.name} with ${providerLabel}…`);
             toast(captureStatus);
@@ -3479,7 +3706,8 @@
             const srcName=result.bank||file.name||'Dokumen';
             if(!detectedSources.includes(srcName)) detectedSources.push(srcName);
 
-            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai'));
+            const singleFileMeta=result.drafts.length===1?fileHashes:null;
+            const parsed=result.drafts.map((d,i)=>normalizeDraft(d,targetAcc,fi,i,'ai',singleFileMeta));
             aggregatedDrafts.push(...parsed);
           }
         }else if(gUrl){
@@ -3529,12 +3757,23 @@
           break;
         }
 
+        if(R.assignRowFingerprints){
+          aggregatedDrafts=R.assignRowFingerprints(aggregatedDrafts);
+        }
         if(R.pairTransferDrafts&&aggregatedDrafts.length>1){
           aggregatedDrafts=R.pairTransferDrafts(aggregatedDrafts,state.accounts);
         }
+        if(R.inferSingleSideTransfer){
+          aggregatedDrafts=aggregatedDrafts.map(d=>{
+            if(d.kind==='transfer')return d;
+            const st=R.inferSingleSideTransfer(d,state);
+            return st?{...d,suggestedTransfer:st}:d;
+          });
+        }
         stagedCaptureEntities=nextStagedEntities;
         draftFilter='all';
-        drafts=aggregatedDrafts.map(d=>({...d,selected:!R.duplicates(state,d).length}));
+        const preDiff=R.diffReconciliation?R.diffReconciliation(state,aggregatedDrafts,a.id):null;
+        drafts=aggregatedDrafts.map((d,idx)=>({...d,selected:preDiff?preDiff.items[idx].recommendedSelected:!R.duplicates(state,d).length}));
         captureFiles=[];
         captureGdriveUrl='';
         const fIn=$('#capture-file');
@@ -3563,9 +3802,12 @@
       toast(captureStatus);
       render();
       try{
-        const file=await fileData();
+        const rawFile=captureFiles[0]||$('#capture-file')?.files?.[0]||quickAttachment;
+        const fileHashes=await computeFileHashes(rawFile);
+        const file=await fileData(rawFile);
         const result=await api('extract',file);
-        draftText(result.text,'document');
+        const acc=getAccount($('#capture-account')?.value)||getAccount(captureAccount)||state.accounts[0];
+        draftText(result.text,'document',null,{accountId:acc?.id,historical:$('#capture-kind')?.value==='statement',fileHashes});
       }catch(err){
         captureStatus=err.message;
         toast(err.message);
@@ -3620,7 +3862,7 @@
       break;
     }
   }}catch(e){captureStatus=e.message;toast(e.message);}}
-  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
+  const v3Names=new Set(['int-ping-all','crypto-connect-modal','crypto-exchanges-modal','capture-parse','capture-review','capture-filter','capture-select-new','capture-resolve-dup','capture-merge-transfer','capture-apply-transfer','capture-pair-transfers','capture-select-clean','capture-select-all','capture-deselect-all','capture-clear','capture-save','capture-jump-error','capture-transfers-to-expense','capture-save-valid','capture-extract','capture-ai-extract','capture-audio','capture-voice','capture-stop','capture-browse','capture-clear-files','capture-remove-file','capture-gdrive-fetch','fx-refresh','service-status','telegram-inbox','telegram-draft','telegram-send','muse-ask','updates-check','vps-update-run','vps-segments-check']);
   document.addEventListener('change',e=>{
     const el=e.target;
     if(el.id==='capture-file'){captureAddFiles(el.files);}
@@ -4319,11 +4561,11 @@
     const title=L('Catat atau tanya INVEYS','Record or ask INVEYS');
     const baseMood=aiBusy?'thinking':(drafts.length?'happy':(quickAttachment?'alert':'idle'));
     const mascotMood=veyCustomMood||baseMood;
-    if(quickMinimized)return `<section class="quick-dock minimized" aria-label="${title}"><button class="quick-launcher" data-action="quick-expand" aria-expanded="false" aria-controls="quick-chat-body" title="${L('Buka asisten finansial INVI','Open INVI financial copilot')}"><span class="vey-launcher-avatar">${inviMascot(mascotMood,46)}</span><span class="vey-launcher-label"><strong class="vey-name">INVI</strong><small class="vey-sub">${L('✨ Panggil Copilot','✨ Summon Copilot')}</small></span>${drafts.length?`<span class="badge">${drafts.length} draft</span>`:`<span class="vey-ping-dot"></span>`}</button></section>`;
-    const veyBar=`<div class="vey-top-bar"><div class="vey-profile interactive" data-action="vey-poke" role="button" tabindex="0" title="${L('Klik untuk menyapa INVI!','Click to poke INVI!')}" aria-label="${L('Interaksi dengan INVI','Interact with INVI')}"><div class="vey-avatar-badge ${mascotMood}">${inviMascot(mascotMood,58)}</div><div class="vey-details"><div class="vey-name-row"><strong class="vey-title">INVI</strong><span class="vey-badge-role">Financial Copilot</span><span class="vey-live-badge ${aiBusy?'busy':'ready'}"><span class="vey-live-pulse"></span>${aiBusy?L('Berpikir…','Thinking…'):L('Aktif','Ready')}</span></div><span class="vey-engine-chip">${L('Engine: ','Engine: ')}<b>${aiProviderBadge(state.assistant.provider)}</b></span></div></div><div class="vey-bar-tools"><button type="button" class="vey-tool-btn" data-action="invi-showcase" title="${L('Buka Studio Karakter INVI','Open INVI Mascot Studio')}">✨</button><button type="button" class="vey-tool-btn ${veySoundEnabled?'active':''}" data-action="vey-toggle-sound" title="${veySoundEnabled?L('Efek Suara: Aktif','Sound: On'):L('Efek Suara: Bisu','Sound: Muted')}">${veySoundEnabled?'🔔':'🔕'}</button><button type="button" class="vey-tool-btn" data-action="quick-new-chat" title="${L('Percakapan baru','New conversation')}">${icon('plus')}</button><button type="button" class="vey-tool-btn" data-action="quick-ai-settings" title="${L('Pengaturan AI & Model','AI Settings')}">${icon('settings')}</button><button type="button" class="vey-tool-btn vey-dismiss-btn" data-action="invi-minimize" title="${L('Sembunyikan INVI','Hide INVI')}" aria-label="${L('Sembunyikan INVI','Hide INVI')}">✕</button></div></div>`;
-    const starters=CHAT.history(state).length===0?`<div class="quick-starters"><button type="button" class="quick-starter-pill" data-starter="${L('Berapa total kekayaan bersih saya saat ini?','What is my current net worth?')}">💡 ${L('Kekayaan Bersih','Net Worth')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Berapa sisa kapasitas kas saya bulan ini?','How much available cash flow do I have this month?')}">📈 ${L('Arus Kas Bulan Ini','Cash Flow')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Bagaimana progres pencapaian target tabungan saya?','How are my savings goals progressing?')}">🎯 ${L('Target Tabungan','Goal Progress')}</button></div>`:'';
-    const speechHtml=veySpeech?`<div class="vey-speech-bubble" role="status" aria-live="polite"><div class="vey-bubble-arrow"></div><div class="vey-bubble-content"><span class="vey-bubble-icon">${mascotMood==='love'?'💖':(mascotMood==='wink'?'✨':(mascotMood==='celebrate'?'🎉':'💬'))}</span><div class="vey-bubble-text">${escape(veySpeech)}</div><button type="button" class="vey-bubble-close" data-action="vey-dismiss-speech" aria-label="${L('Tutup pesan INVI','Dismiss INVI message')}">✕</button></div></div>`:'';
-    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="sparkle-star">✧</span><div class="sparkle-ring"></div></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small></span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">✨ ${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('capture')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('capture')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('copilot')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('copilot')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn" data-page="copilot" style="margin-top:4px">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
+    if(quickMinimized)return `<section class="quick-dock minimized" aria-label="${title}"><button class="quick-launcher" data-action="quick-expand" aria-expanded="false" aria-controls="quick-chat-body" title="${L('Buka asisten finansial INVI','Open INVI financial copilot')}"><span class="vey-launcher-avatar">${inviMascot(mascotMood,46)}</span><span class="vey-launcher-label"><strong class="vey-name">INVI</strong><small class="vey-sub">${L('Panggil Copilot','Summon Copilot')}</small></span>${drafts.length?`<span class="badge">${drafts.length} draft</span>`:`<span class="vey-ping-dot"></span>`}</button></section>`;
+    const veyBar=`<div class="vey-top-bar"><div class="vey-profile interactive" data-action="vey-poke" role="button" tabindex="0" title="${L('Klik untuk menyapa INVI!','Click to poke INVI!')}" aria-label="${L('Interaksi dengan INVI','Interact with INVI')}"><div class="vey-avatar-badge ${mascotMood}">${inviMascot(mascotMood,58)}</div><div class="vey-details"><div class="vey-name-row"><strong class="vey-title">INVI</strong><span class="vey-badge-role">Financial Copilot</span><span class="vey-live-badge ${aiBusy?'busy':'ready'}"><span class="vey-live-pulse"></span>${aiBusy?L('Berpikir…','Thinking…'):L('Aktif','Ready')}</span></div><span class="vey-engine-chip">${L('Engine: ','Engine: ')}<b>${aiProviderBadge(state.assistant.provider)}</b></span></div></div><div class="vey-bar-tools"><button type="button" class="vey-tool-btn" data-action="invi-showcase" title="${L('Buka Studio Karakter INVI','Open INVI Mascot Studio')}">${icon('copilot')}</button><button type="button" class="vey-tool-btn ${veySoundEnabled?'active':''}" data-action="vey-toggle-sound" title="${veySoundEnabled?L('Efek Suara: Aktif','Sound: On'):L('Efek Suara: Bisu','Sound: Muted')}">${veySoundEnabled?'🔔':'🔕'}</button><button type="button" class="vey-tool-btn" data-action="quick-new-chat" title="${L('Percakapan baru','New conversation')}">${icon('plus')}</button><button type="button" class="vey-tool-btn" data-action="quick-ai-settings" title="${L('Pengaturan AI & Model','AI Settings')}">${icon('settings')}</button><button type="button" class="vey-tool-btn vey-dismiss-btn" data-action="invi-minimize" title="${L('Sembunyikan INVI','Hide INVI')}" aria-label="${L('Sembunyikan INVI','Hide INVI')}">✕</button></div></div>`;
+    const starters=CHAT.history(state).length===0?`<div class="quick-starters"><button type="button" class="quick-starter-pill" data-starter="${L('Berapa total kekayaan bersih saya saat ini?','What is my current net worth?')}">${uiIcon('shield', 'ui-ico ui-ico-sm')} ${L('Kekayaan Bersih','Net Worth')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Berapa sisa kapasitas kas saya bulan ini?','How much available cash flow do I have this month?')}">${uiIcon('growth', 'ui-ico ui-ico-sm')} ${L('Arus Kas Bulan Ini','Cash Flow')}</button><button type="button" class="quick-starter-pill" data-starter="${L('Bagaimana progres pencapaian target tabungan saya?','How are my savings goals progressing?')}">${uiIcon('goals', 'ui-ico ui-ico-sm')} ${L('Target Tabungan','Goal Progress')}</button></div>`:'';
+    const speechHtml=veySpeech?`<div class="vey-speech-bubble" role="status" aria-live="polite"><div class="vey-bubble-arrow"></div><div class="vey-bubble-content"><span class="vey-bubble-icon">${icon(mascotMood==='celebrate'?'check':'message')}</span><div class="vey-bubble-text">${escape(veySpeech)}</div><button type="button" class="vey-bubble-close" data-action="vey-dismiss-speech" aria-label="${L('Tutup pesan INVI','Dismiss INVI message')}">✕</button></div></div>`:'';
+    return `<section class="panel quick-composer quick-dock${quickArriving?' dock-arriving':''}" aria-label="${L('Pencatatan cepat dan chatbot','Quick capture and chatbot')}"><div id="quick-chat-body">${veyBar}${speechHtml}<div class="quick-chat-output">${aiThread()}${aiBusy?`<div class="ai-wait-card" role="status"><div class="ai-aura-pill"><div class="ai-spark-orb"><span class="ai-quiet-dot" aria-hidden="true"></span></div><div class="ai-wait-content"><div class="ai-wait-status-line"><span class="ai-live-indicator"></span><span class="ai-status-text" id="ai-dynamic-status">${escape(aiThinkingStatusText())}</span></div><div class="ai-shimmer-bar"><div class="ai-shimmer-progress"></div></div></div></div></div>`:''}${quickReply?`<div class="quick-response" role="status" aria-live="polite">${quickReply}</div>`:''}${page==='capture'?'':draftPanel()}</div>${starters}${quickHabitChips()}${quickAttachment?`<div class="quick-attachment"><span>${icon('capture')}${quickAttachmentTag(quickAttachment)} ${user(quickAttachment.name)}<small>${(quickAttachment.size/1024).toFixed(0)} KB</small>${quickAttachment._dupWarning?` <span class="badge red draft-badge-exact">${statusDot('neg')} ${L('Sudah tercatat','Duplicate file')}</span>`:''}</span>${!quickAttachment.type.startsWith('audio/')&&!quickAttachment.type.startsWith('video/')&&!['text/plain','text/csv'].includes(quickAttachment.type)?button(quickFileBusy?L('Memproses…','Processing…'):L('Ekstrak & tinjau','Extract & review'),'quick-extract'):''}${button(L('Hapus lampiran','Remove attachment'),'quick-file-clear')}</div>`:''}<form id="quick-form" class="quick-chat-input"><details class="quick-popover"><summary class="quick-icon-button" aria-label="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}" title="${L('Lampiran dan pilihan pencatatan','Attachments and recording options')}">+</summary><div class="quick-popover-menu"><div class="quick-popover-head"><span class="quick-popover-title">${L('Tambah Lampiran & Media','Add Media & Attachments')}</span><span class="quick-popover-sub">${L('Pilih file dokumen, foto atau rekaman','Select document, photo or media')}</span></div><div class="quick-media-grid"><button type="button" class="quick-tile-btn" data-action="quick-camera"><span class="quick-tile-icon photo">${icon('capture')}</span><b>${L('Kamera','Camera')}</b><small>${L('Ambil foto','Take photo')}</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:doc"><span class="quick-tile-icon doc">${icon('file-text')}</span><b>${L('Dokumen','Document')}</b><small>PDF / CSV / Struk</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:video"><span class="quick-tile-icon video">${icon('video')}</span><b>${L('Video','Video')}</b><small>MP4 / WebM</small></button><button type="button" class="quick-tile-btn" data-action="quick-upload:audio"><span class="quick-tile-icon audio">${icon('mic')}</span><b>${L('Audio','Audio')}</b><small>M4A / WAV</small></button></div><div class="quick-actions-list"><button type="button" class="quick-list-btn" data-action="quick-new-chat">${icon('plus')}<span>${L('Percakapan baru','New conversation')}</span></button><button type="button" class="quick-list-btn" data-action="quick-voice">${icon('mic')}<span>${L('Input suara','Voice input')}</span></button><button type="button" class="quick-list-btn" data-action="quick-ai-settings">${icon('settings')}<span>${L('Model AI & Memori','AI Model & Memory')}<small>${aiProviderName(state.assistant.provider)}</small></span></button></div><div class="quick-popover-account"><label for="quick-account">${L('Akun untuk pencatatan','Recording account')}</label><select id="quick-account" name="accountId"><option value="">${L('Pilih akun','Choose account')}</option>${viewState().accounts.map(a=>`<option value="${a.id}" ${a.id===quickAccount?'selected':''}>${escape(a.name)} · ${a.currency}</option>`).join('')}</select></div><div class="quick-popover-account"><label for="quick-source-kind">${L('Jenis dokumen','Document type')}</label><select id="quick-source-kind"><option value="receipt" ${captureKind==='receipt'?'selected':''}>${L('Struk','Receipt')}</option><option value="statement" ${captureKind==='statement'?'selected':''}>${L('Statement bank historis','Historical bank statement')}</option></select></div><button type="button" class="quick-list-btn quick-list-btn-sep" data-page="copilot">${icon('copilot')}<span>${L('Buka chatbot lengkap','Open full chatbot')}</span></button></div></details><label class="screen-reader" for="quick-text">${L('Perintah atau pertanyaan','Command or question')}</label><textarea id="quick-text" name="text" rows="1" maxlength="6000" placeholder="${L('Tanya INVEYS atau ketik instruksi keuangan…','Ask INVEYS or enter a financial instruction…')}">${escape(quickText)}</textarea><button class="quick-icon-button quick-microphone ${recorder?'recording':''}" type="button" data-action="quick-record-audio" aria-label="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}" title="${recorder?L('Hentikan rekaman','Stop recording'):L('Rekam suara','Record voice')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-3 0h6"/></svg></button><button class="quick-icon-button quick-send" type="submit" aria-label="${L('Kirim','Send')}" title="${L('Kirim','Send')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></form></div></section>`;
   }
   function quickChooseFile(file){
     if(!file)return;
@@ -4333,6 +4575,7 @@
     quickAttachment=file;quickAttachmentGeneration++;quickMinimized=false;
     const pop=$('.quick-popover');if(pop&&pop.open)pop.open=false;
     render();
+    void precheckFileDuplicate(file);
   }
   async function quickExtract(){
     if(quickFileBusy)return;
@@ -4340,7 +4583,7 @@
     if(!file||!account){toast(L('Pilih lampiran dan akun melalui + terlebih dahulu.','Choose an attachment and recording account via + first.'));return;}
     if(drafts.length){toast(L('Simpan atau buang draft terlebih dahulu.','Save or discard drafts first.'));return;}
     quickFileBusy=true;render();
-    try{const payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement'});}
+    try{const fileHashes=await computeFileHashes(file),payload=await fileData(file),result=await api('extract',payload);if(generation!==quickAttachmentGeneration)return;if(drafts.length)throw Error(L('Draft baru sudah ada; lampiran tidak menggantikannya.','New drafts already exist; the attachment will not replace them.'));captureAccount=account.id;captureKind=kind;draftText(result.text,'document',null,{accountId:account.id,historical:kind==='statement',fileHashes});}
     catch(error){if(generation===quickAttachmentGeneration){quickReply=escape(error.message);render();}}
     finally{if(generation===quickAttachmentGeneration){quickFileBusy=false;render();}}
   }
@@ -4362,7 +4605,8 @@
   const CHAT=window.InveysAssistant;
   let aiBusy=false,aiGeneration=0;
   const aiProviderName=id=>({local:L('Lokal (Kalkulator)','Local (Calculator)'),openai:'OpenAI (ChatGPT / GPT-4o)',gemini:'Google Gemini',claude:'Anthropic Claude',openrouter:'OpenRouter',muse:'Meta AI (Muse Spark)','9router':'9Router Gateway'})[id]||id;
-  const aiProviderBadge=id=>({gemini:'✨ Google Gemini',openai:'⚡ GPT-4o Mini',claude:'🎭 Claude',openrouter:'🌐 OpenRouter','9router':'🚀 9Router',muse:'✧ Meta AI',local:'🔢 Local'})[id]||id;
+  const aiProviderBadge=id=>({gemini:'Google Gemini',openai:'GPT-4o Mini',claude:'Claude',openrouter:'OpenRouter','9router':'9Router',muse:'Meta AI',local:'Local'})[id]||id;
+  const aiActionIcon=act=>{if(act.startsWith('open-tax-'))return 'calculator';if(act==='open-scenario')return 'scenarios';if(act==='goal-new'||act.startsWith('fund:'))return 'goals';if(act.startsWith('nav:')){const p=act.slice(4);return paths[p]?p:'zap';}return 'zap';};
   const SAFE_AI_ACTION_RE=/^(?:nav:(?:home|operations|shared|reports|forecast|accounts|investment|calendar|budget|cashflow|transactions|categories|goals|debt|scenarios|montecarlo|stresstest|cards|household|copilot|capture|integrations|updates|plans)|open-scenario|open-tax-(?:djp|pph21|umkm|zakat)|goal-new|fund:[a-zA-Z0-9_-]+)$/;
   function aiRichText(value){
     let s=String(value||'');
@@ -4378,7 +4622,7 @@
         action: cleanAct,
         title: cleanTitle,
         subtitle: (subtitle || '').trim(),
-        emoji: (emoji || '⚡').trim()
+        iconName: aiActionIcon(cleanAct)
       });
       return `__ACTION_CARD_${idx}__`;
     });
@@ -4393,7 +4637,7 @@
     s=s.replace(/__ACTION_CARD_(\d+)__/g, (_, idxStr) => {
       const card = actionCards[parseInt(idxStr, 10)];
       if (!card || !SAFE_AI_ACTION_RE.test(card.action)) return '';
-      return `<div class="invi-action-card"><div class="invi-action-card-info"><span class="invi-action-card-emoji">${escape(card.emoji)}</span><div><b>${escape(card.title)}</b>${card.subtitle ? `<small>${escape(card.subtitle)}</small>` : ''}</div></div><button type="button" class="btn btn-sm btn-primary invi-action-card-btn" data-action="${escape(card.action)}">${escape(card.title)} &rarr;</button></div>`;
+      return `<div class="invi-action-card"><div class="invi-action-card-info"><span class="invi-action-card-emoji">${icon(card.iconName)}</span><div><b>${escape(card.title)}</b>${card.subtitle ? `<small>${escape(card.subtitle)}</small>` : ''}</div></div><button type="button" class="btn btn-sm btn-primary invi-action-card-btn" data-action="${escape(card.action)}">${escape(card.title)} &rarr;</button></div>`;
     });
     return s;
   }
@@ -6954,18 +7198,18 @@
   function dashboardV4(){const p=E.position(viewState()),h=historyData(),widgets=state.dashboardWidgets;
     const anomalies = F.detectRecurringAnomalies(state);
     const hikeNotice = anomalies.hikes.length > 0 ? `
-      <div class="home-anomaly-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;margin-bottom:16px">
-        <div style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:20px">🚨</span>
+      <div class="home-anomaly-banner">
+        <div class="home-anomaly-body">
+          <span class="home-anomaly-icon">${icon('alert')}</span>
           <div>
-            <b style="color:var(--red,#ef4444);font-size:13px">${L('Kenaikan Harga Langganan Terdeteksi','Subscription Price Hike Detected')}</b>
-            <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted)">${escape(anomalies.hikes[0].name)} ${L('naik menjadi','increased to')} ${amount(anomalies.hikes[0].newAmount, anomalies.hikes[0].currency)} (+${anomalies.hikes[0].percent}%). ${L('Buka kalender untuk menyesuaikan rencana.','Open calendar to update plan.')}</p>
+            <b class="home-anomaly-title">${L('Kenaikan Harga Langganan Terdeteksi','Subscription Price Hike Detected')}</b>
+            <p class="home-anomaly-desc">${escape(anomalies.hikes[0].name)} ${L('naik menjadi','increased to')} ${amount(anomalies.hikes[0].newAmount, anomalies.hikes[0].currency)} (+${anomalies.hikes[0].percent}%). ${L('Buka kalender untuk menyesuaikan rencana.','Open calendar to update plan.')}</p>
           </div>
         </div>
-        <button type="button" class="btn btn-sm" data-page="calendar" style="white-space:nowrap">${L('Buka Kalender','View Calendar')} &rarr;</button>
+        <button type="button" class="btn btn-sm home-anomaly-cta" data-page="calendar">${L('Buka Kalender','View Calendar')} &rarr;</button>
       </div>
     ` : '';
-    return header(`${L('Halo','Hello')}, ${user((state.members[0]?.name||'Me').split(' ')[0])} ✳`,L('Posisi hari ini, rencana esok, dan tanggung jawab bersama.','Today’s position, tomorrow’s plan, shared responsibilities.'),button(L('Atur dashboard','Customize dashboard'),'dashboard-edit')+button(t('Add transaction'),'transaction-new','primary','plus'),'FINANCIAL OPERATING SYSTEM')+quickActionsHero()+hikeNotice+(easyMode?seniorSummaryCards(p):'')+(widgets.includes('position')?metrics():'')+`<div class="dashboard-panels">${widgets.includes('history')?`<section class="panel panel-pad dashboard-wide"><div class="panel-head"><div><h2>${L('Gambaran keuangan Anda','Your financial picture')}</h2><p>${escape(ownerName(state.activeView.owner))} · ${L('Aset dikurangi liabilitas','Assets minus liabilities')}</p></div>${link('Forecast','forecast')}</div><div class="big-number">${tickerAmount(p.netWorth)}</div><div class="chart-container">${lineChart(h.values,h.labels)}</div><p class="note">${h.illustrative?L('Riwayat contoh; titik terbaru memakai saldo saat ini.','Illustrative sample history; latest point uses current balances.'):L('Riwayat memakai snapshot tersimpan. Tanpa snapshot, hanya posisi saat ini ditampilkan.','History uses saved snapshots. With no snapshots, only the current position is shown.')}</p><div class="button-group">${button(L('Simpan snapshot hari ini','Save today’s snapshot'),'position-snapshot')}${link(L('Buka Reports','Open Reports'),'reports')}</div></section>`:''}${widgets.includes('accounts')?`<section class="panel panel-pad"><div class="panel-head"><h2>${L('Akun Anda','Your accounts')}</h2>${link(t('View all'),'accounts')}</div>${accountRows(6)}</section>`:''}${widgets.includes('goals')?`<section class="panel panel-pad"><div class="panel-head"><h2>${L('Tujuan dalam perjalanan','Goals in motion')}</h2>${link(t('View all'),'goals')}</div>${goalRows()}</section>`:''}${widgets.includes('bills')?`<section class="panel panel-pad dashboard-wide"><div class="panel-head"><h2>${L('Komitmen mendatang','Upcoming commitments')}</h2>${link(t('Cash flow'),'cashflow')}</div>${upcomingBills().slice(0,4).map(f=>`<div class="flow-item"><div><b>${user(f.name)}</b><small>${escape(ownerName(f.ownerId))} · ${f.d.toLocaleDateString(locale())}</small></div>${native(f,'amount')}</div>`).join('')||`<p class="empty">${L('Belum ada komitmen pada tampilan ini.','No commitments in this view.')}</p>`}</section>`:''}</div>${!widgets.length?`<section class="panel empty">${L('Pilih widget melalui Atur dashboard.','Select widgets with Customize dashboard.')}</section>`:''}`;}
+    return header(`${L('Halo','Hello')}, ${user((state.members[0]?.name||'Me').split(' ')[0])}`,L('Posisi hari ini, rencana esok, dan tanggung jawab bersama.','Today’s position, tomorrow’s plan, shared responsibilities.'),button(L('Atur dashboard','Customize dashboard'),'dashboard-edit')+button(t('Add transaction'),'transaction-new','primary','plus'),'FINANCIAL OPERATING SYSTEM')+quickActionsHero()+hikeNotice+(easyMode?seniorSummaryCards(p):'')+(widgets.includes('position')?metrics():'')+`<div class="dashboard-panels">${widgets.includes('history')?`<section class="panel panel-pad dashboard-wide"><div class="panel-head"><div><h2>${L('Gambaran keuangan Anda','Your financial picture')}</h2><p>${escape(ownerName(state.activeView.owner))} · ${L('Aset dikurangi liabilitas','Assets minus liabilities')}</p></div>${link('Forecast','forecast')}</div><div class="big-number">${tickerAmount(p.netWorth)}</div><div class="chart-container">${lineChart(h.values,h.labels)}</div><p class="note">${h.illustrative?L('Riwayat contoh; titik terbaru memakai saldo saat ini.','Illustrative sample history; latest point uses current balances.'):L('Riwayat memakai snapshot tersimpan. Tanpa snapshot, hanya posisi saat ini ditampilkan.','History uses saved snapshots. With no snapshots, only the current position is shown.')}</p><div class="button-group">${button(L('Simpan snapshot hari ini','Save today’s snapshot'),'position-snapshot')}${link(L('Buka Reports','Open Reports'),'reports')}</div></section>`:''}${widgets.includes('accounts')?`<section class="panel panel-pad"><div class="panel-head"><h2>${L('Akun Anda','Your accounts')}</h2>${link(t('View all'),'accounts')}</div>${accountRows(6)}</section>`:''}${widgets.includes('goals')?`<section class="panel panel-pad"><div class="panel-head"><h2>${L('Tujuan dalam perjalanan','Goals in motion')}</h2>${link(t('View all'),'goals')}</div>${goalRows()}</section>`:''}${widgets.includes('bills')?`<section class="panel panel-pad dashboard-wide"><div class="panel-head"><h2>${L('Komitmen mendatang','Upcoming commitments')}</h2>${link(t('Cash flow'),'cashflow')}</div>${upcomingBills().slice(0,4).map(f=>`<div class="flow-item"><div><b>${user(f.name)}</b><small>${escape(ownerName(f.ownerId))} · ${f.d.toLocaleDateString(locale())}</small></div>${native(f,'amount')}</div>`).join('')||`<p class="empty">${L('Belum ada komitmen pada tampilan ini.','No commitments in this view.')}</p>`}</section>`:''}</div>${!widgets.length?`<section class="panel empty">${L('Pilih widget melalui Atur dashboard.','Select widgets with Customize dashboard.')}</section>`:''}`;}
   function shared(){const p=E.position(viewState());return header(L('Milik saya, milik Anda, milik bersama.','Mine, yours, ours.'),L('Satu catatan keluarga, banyak perspektif. Atur kepemilikan tanpa menggandakan saldo.','One household ledger, multiple perspectives. Assign ownership without duplicating balances.'),button(L('Tambah anggota lokal','Add local member'),'member-new','primary'),'SHARED VIEWS')+sharedSwitcher('shared')+`<div class="metrics-grid">${metric(L('Kekayaan bersih tampilan','View net worth'),tickerAmount(p.netWorth),escape(ownerName(state.activeView.owner)),'shield')}${metric(L('Aset dalam tampilan','Assets in view'),tickerAmount(p.assets),L('Akun bersama dihitung sekali','Shared accounts counted once'),'bank')}${metric(L('Liabilitas tampilan','View liabilities'),tickerAmount(p.liabilities),L('Kepemilikan utang terpisah dari akun','Debt ownership is separate from accounts'),'debt')}${metric(L('Pendapatan rencana','Planned income'),tickerAmount(p.income),L('Bulanan sesuai perspektif','Monthly for this perspective'),'growth')}</div><div class="content-grid"><section class="panel panel-pad"><h2>${L('Tampilan tersimpan','Saved views')}</h2>${state.savedViews.map(v=>`<div class="saved-row"><div><b>${user(v.name)}</b><small>${escape(ownerName(v.view.owner))}${v.view.includeShared?' + '+L('Bersama','Shared'):''} · ${v.currency||state.currency}</small></div><button class="btn" data-action="view-load:${v.id}">${L('Buka','Open')}</button><button class="btn danger" data-action="view-delete:${v.id}" aria-label="${L('Hapus tampilan','Delete view')}">×</button></div>`).join('')||`<p class="empty">${L('Gunakan Simpan tampilan pada bilah perspektif.','Use Save view in the perspective bar.')}</p>`}<p class="note">${L('Tampilan ini adalah preferensi analisis, bukan kontrol privasi atau undangan akun. Login terpisah dan sinkronisasi lintas perangkat belum tersedia.','These views are analysis preferences, not privacy controls or invitations. Separate logins and cross-device sync are not available.')}</p></section><section class="panel panel-pad"><h2>${L('Anggota perencanaan','Planning members')}</h2>${state.members.map(m=>`<div class="saved-row"><span class="avatar">${escape(m.initials)}</span><div><b>${user(m.name)}</b><small>${escape(m.role)}</small></div><button class="btn" data-action="member-edit:${m.id}">${L('Edit','Edit')}</button></div>`).join('')}<p class="note">${L('ID anggota tetap ketika nama diubah. Kepemilikan lama tidak terputus.','Member IDs stay stable when names change. Existing ownership stays connected.')}</p></section></div><section class="panel panel-pad" style="margin-top:22px"><div class="panel-head"><h2>${L('Editor kepemilikan','Ownership editor')}</h2>${button(L('Edit transaksi massal','Bulk transaction ownership'),'owner-bulk')}</div><div class="table-wrap"><table><thead><tr><th>${L('Jenis','Type')}</th><th>${L('Catatan','Record')}</th><th>${L('Pemilik','Owner')}</th><th>${L('Atur','Manage')}</th></tr></thead><tbody>${['accounts','debts','goals','flows'].flatMap(key=>state[key].map(r=>`<tr><td>${escape(key)}</td><td>${user(r.name)}</td><td>${escape(ownerName(r.ownerId))}</td><td><button class="btn" data-action="ownership:${key}_${r.id}">${L('Ubah pemilik','Change owner')}</button></td></tr>`)).join('')||`<tr><td colspan="4" class="empty">${L('Tambahkan akun atau rencana terlebih dahulu.','Add accounts or plans first.')}</td></tr>`}</tbody></table></div><p class="note">${L('Transaksi dengan mode Ikuti akun mengikuti pemilik akun secara dinamis. Transaksi dengan owner eksplisit atau split tetap mempertahankan penetapannya.','Transactions in Follow account mode inherit account ownership dynamically. Explicit owners and split ownership retain their assignments.')}</p></section>`;}
   function reportLabel(key){return reportFilter.group==='owner'?ownerName(key):reportFilter.group==='account'?(getAccount(key)?.name||key):key;}
   function reportRows(r){if(reportDrill===null)return r.rows;return r.rows.flatMap(t=>{const key=reportFilter.group==='category'?t.category:reportFilter.group==='merchant'?t.name:reportFilter.group==='account'?t.accountId:reportFilter.group==='month'?t.date.slice(0,7):F.transactionOwner(state,t);if(reportFilter.group==='owner'&&t.splits?.length){const p=F.reportParts(state,t).find(p=>p.ownerId===reportDrill);return p?[{...t,amount:p.amount,reportingAmount:p.value}]:[];}return key===reportDrill?[t]:[];});}
@@ -7399,85 +7643,85 @@
       if (currentTab === 'assets') {
         const assetRows = rep.assets.map(a => `
           <tr>
-            <td style="font-family:ui-monospace,SFMono-Regular,monospace;font-weight:700;color:var(--accent,#34d399);">${escape(a.code)}</td>
+            <td class="tax-code-cell tone-accent">${escape(a.code)}</td>
             <td><b>${escape(a.name)}</b></td>
             <td><small class="badge">${escape(a.codeName)}</small></td>
-            <td style="text-align:center;">${escape(a.year)}</td>
-            <td style="text-align:right;font-weight:600;">${formatIdr(a.valueIdr)}</td>
-            <td><small style="color:var(--muted);">${escape(a.desc)}</small></td>
+            <td class="tax-center-cell">${escape(a.year)}</td>
+            <td class="tax-num-cell">${formatIdr(a.valueIdr)}</td>
+            <td><small class="tone-muted">${escape(a.desc)}</small></td>
           </tr>
         `).join('') || `<tr><td colspan="6" class="empty">${L('Tidak ada harta tercatat', 'No assets recorded')}</td></tr>`;
 
         const liabRows = rep.liabilities.map(l => `
           <tr>
-            <td style="font-family:ui-monospace,SFMono-Regular,monospace;font-weight:700;color:#ef4444;">${escape(l.code)}</td>
+            <td class="tax-code-cell tone-neg">${escape(l.code)}</td>
             <td><b>${escape(l.name)}</b></td>
             <td><small class="badge">${escape(l.codeName)}</small></td>
-            <td style="text-align:center;">${escape(l.year)}</td>
-            <td style="text-align:right;font-weight:600;color:#ef4444;">${formatIdr(l.valueIdr)}</td>
-            <td><small style="color:var(--muted);">${escape(l.desc)}</small></td>
+            <td class="tax-center-cell">${escape(l.year)}</td>
+            <td class="tax-num-cell tone-neg">${formatIdr(l.valueIdr)}</td>
+            <td><small class="tone-muted">${escape(l.desc)}</small></td>
           </tr>
         `).join('') || `<tr><td colspan="6" class="empty">${L('Tidak ada utang tercatat', 'No debts recorded')}</td></tr>`;
 
         tabBody = `
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
-            <span style="font-size:24px;">🇮🇩</span>
+          <div class="tax-modal-header">
+            <span class="tax-modal-icon">${icon('file-text')}</span>
             <div>
-              <b style="font-size:15px;display:block;">${L('Formulir SPT 1770 / 1770 S · DJP Online', 'Indonesian Tax Return (SPT 1770 / 1770 S)')}</b>
-              <small style="color:var(--muted);">${L('Rekapitulasi resmi daftar harta & utang akhir tahun pajak dengan Kode Harta DJP.', 'Official end-of-year tax assets & liabilities recap matching DJP tax codes.')}</small>
+              <b class="tax-modal-title">${L('Formulir SPT 1770 / 1770 S · DJP Online', 'Indonesian Tax Return (SPT 1770 / 1770 S)')}</b>
+              <small class="tax-modal-sub">${L('Rekapitulasi resmi daftar harta & utang akhir tahun pajak dengan Kode Harta DJP.', 'Official end-of-year tax assets & liabilities recap matching DJP tax codes.')}</small>
             </div>
           </div>
 
-          <div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;background:var(--bg-hover,#f8fafc);padding:12px 14px;border-radius:12px;border:1px solid var(--line);">
-            <div style="flex:1;min-width:180px;">
-              <label for="tax-djp-year-select" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Tahun Pajak', 'Tax Year')}</label>
-              <select id="tax-djp-year-select" style="width:100%;">${yearOpts}</select>
+          <div class="tax-filter-bar">
+            <div class="tax-field">
+              <label for="tax-djp-year-select">${L('Tahun Pajak', 'Tax Year')}</label>
+              <select id="tax-djp-year-select">${yearOpts}</select>
             </div>
-            <div style="flex:1;min-width:180px;">
-              <label for="tax-djp-owner-select" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Wajib Pajak / Pemilik', 'Taxpayer / Owner')}</label>
-              <select id="tax-djp-owner-select" style="width:100%;">${ownerOpts}</select>
-            </div>
-          </div>
-
-          <div class="metrics-grid" style="grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;margin-bottom:18px;">
-            <div class="metric" style="background:var(--card,#ffffff);border:1px solid var(--line);padding:12px 16px;border-radius:12px;">
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Total Harta (Aset)', 'Total Assets')}</span>
-              <b style="font-size:18px;display:block;color:var(--accent,#34d399);margin-top:4px;">${formatIdr(rep.totalAssetsIdr)}</b>
-              <small style="color:var(--muted);font-size:11px;">${rep.assets.length} ${L('item harta', 'asset items')}</small>
-            </div>
-            <div class="metric" style="background:var(--card,#ffffff);border:1px solid var(--line);padding:12px 16px;border-radius:12px;">
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Total Utang (Kewajiban)', 'Total Liabilities')}</span>
-              <b style="font-size:18px;display:block;color:#ef4444;margin-top:4px;">${formatIdr(rep.totalLiabilitiesIdr)}</b>
-              <small style="color:var(--muted);font-size:11px;">${rep.liabilities.length} ${L('item utang', 'debt items')}</small>
-            </div>
-            <div class="metric" style="background:var(--card,#ffffff);border:1px solid var(--line);padding:12px 16px;border-radius:12px;">
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Kekayaan Bersih Fiskal', 'Fiscal Net Wealth')}</span>
-              <b style="font-size:18px;display:block;color:var(--ink);margin-top:4px;">${formatIdr(rep.netWealthIdr)}</b>
-              <small style="color:var(--muted);font-size:11px;">${L('Harta dikurangi Utang', 'Assets minus Liabilities')}</small>
+            <div class="tax-field">
+              <label for="tax-djp-owner-select">${L('Wajib Pajak / Pemilik', 'Taxpayer / Owner')}</label>
+              <select id="tax-djp-owner-select">${ownerOpts}</select>
             </div>
           </div>
 
-          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
-            <b style="font-size:13px;">📋 ${L('Bagian B: Daftar Harta Akhir Tahun', 'Part B: Year-End Asset Registry')} (${rep.assets.length})</b>
-            <div style="display:flex;gap:8px;">
+          <div class="metrics-grid tax-summary-grid">
+            <div class="metric tax-summary-card">
+              <span class="tax-summary-label">${L('Total Harta (Aset)', 'Total Assets')}</span>
+              <b class="tax-summary-val tone-accent">${formatIdr(rep.totalAssetsIdr)}</b>
+              <small class="tax-summary-sub">${rep.assets.length} ${L('item harta', 'asset items')}</small>
+            </div>
+            <div class="metric tax-summary-card">
+              <span class="tax-summary-label">${L('Total Utang (Kewajiban)', 'Total Liabilities')}</span>
+              <b class="tax-summary-val tone-neg">${formatIdr(rep.totalLiabilitiesIdr)}</b>
+              <small class="tax-summary-sub">${rep.liabilities.length} ${L('item utang', 'debt items')}</small>
+            </div>
+            <div class="metric tax-summary-card">
+              <span class="tax-summary-label">${L('Kekayaan Bersih Fiskal', 'Fiscal Net Wealth')}</span>
+              <b class="tax-summary-val tone-ink">${formatIdr(rep.netWealthIdr)}</b>
+              <small class="tax-summary-sub">${L('Harta dikurangi Utang', 'Assets minus Liabilities')}</small>
+            </div>
+          </div>
+
+          <div class="tax-section-head">
+            <b class="tax-section-title">${uiIcon('file-text')} ${L('Bagian B: Daftar Harta Akhir Tahun', 'Part B: Year-End Asset Registry')} (${rep.assets.length})</b>
+            <div class="tax-section-actions">
               <button type="button" class="btn primary" id="tax-djp-copy-btn" title="${L('Salin format tabel untuk di-paste langsung di DJP Online atau Excel', 'Copy table to paste directly into DJP Online or Excel')}">
-                📋 ${L('Salin Format Tabel DJP', 'Copy DJP Table')}
+                ${uiIcon('copy')} ${L('Salin Format Tabel DJP', 'Copy DJP Table')}
               </button>
               <button type="button" class="btn" id="tax-djp-csv-btn" title="${L('Unduh file CSV format DJP', 'Download CSV in DJP format')}">
-                📥 ${L('Unduh CSV', 'Download CSV')}
+                ${uiIcon('download')} ${L('Unduh CSV', 'Download CSV')}
               </button>
             </div>
           </div>
 
-          <div class="table-wrap" style="max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;margin-bottom:20px;">
-            <table style="width:100%;font-size:12px;">
+          <div class="table-wrap tax-table-scroll">
+            <table class="tax-table">
               <thead>
-                <tr style="position:sticky;top:0;background:var(--card-subtle,#f1f5f9);z-index:1;">
-                  <th style="width:70px;">${L('Kode', 'Code')}</th>
+                <tr>
+                  <th class="tax-col-code">${L('Kode', 'Code')}</th>
                   <th>${L('Nama Harta', 'Asset Name')}</th>
                   <th>${L('Kategori DJP', 'Category')}</th>
-                  <th style="text-align:center;width:70px;">${L('Tahun', 'Year')}</th>
-                  <th style="text-align:right;width:130px;">${L('Nilai (IDR)', 'Value (IDR)')}</th>
+                  <th class="tax-col-year">${L('Tahun', 'Year')}</th>
+                  <th class="tax-col-val">${L('Nilai (IDR)', 'Value (IDR)')}</th>
                   <th>${L('Keterangan', 'Note')}</th>
                 </tr>
               </thead>
@@ -7485,19 +7729,19 @@
             </table>
           </div>
 
-          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
-            <b style="font-size:13px;">💳 ${L('Bagian C: Daftar Kewajiban / Utang Akhir Tahun', 'Part C: Year-End Liabilities Registry')} (${rep.liabilities.length})</b>
+          <div class="tax-section-head">
+            <b class="tax-section-title">${uiIcon('cards')} ${L('Bagian C: Daftar Kewajiban / Utang Akhir Tahun', 'Part C: Year-End Liabilities Registry')} (${rep.liabilities.length})</b>
           </div>
 
-          <div class="table-wrap" style="max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;margin-bottom:18px;">
-            <table style="width:100%;font-size:12px;">
+          <div class="table-wrap tax-table-scroll tax-table-scroll-sm">
+            <table class="tax-table">
               <thead>
-                <tr style="position:sticky;top:0;background:var(--card-subtle,#f1f5f9);z-index:1;">
-                  <th style="width:70px;">${L('Kode', 'Code')}</th>
+                <tr>
+                  <th class="tax-col-code">${L('Kode', 'Code')}</th>
                   <th>${L('Nama Pemberi Pinjaman', 'Lender Name')}</th>
                   <th>${L('Kategori DJP', 'Category')}</th>
-                  <th style="text-align:center;width:70px;">${L('Tahun', 'Year')}</th>
-                  <th style="text-align:right;width:130px;">${L('Sisa Utang (IDR)', 'Balance (IDR)')}</th>
+                  <th class="tax-col-year">${L('Tahun', 'Year')}</th>
+                  <th class="tax-col-val">${L('Sisa Utang (IDR)', 'Balance (IDR)')}</th>
                   <th>${L('Keterangan', 'Note')}</th>
                 </tr>
               </thead>
@@ -7505,8 +7749,9 @@
             </table>
           </div>
 
-          <p class="note" style="margin-top:10px;font-size:11px;color:var(--muted);line-height:1.5;">
-            ${L('💡 <b>Tips DJP Online:</b> Klik tombol <b>"Salin Format Tabel DJP"</b> di atas, lalu buka portal DJP Online atau lembar kerja e-Form, dan langsung tekan <b>Paste (Ctrl+V / Cmd+V)</b>. Seluruh kolom Kode, Nama, Tahun, dan Nilai akan terisi secara otomatis.', '💡 <b>DJP Online Tip:</b> Click <b>"Copy DJP Table"</b> above, then open DJP Online portal or e-Form spreadsheet, and press <b>Paste (Ctrl+V / Cmd+V)</b>. All code, name, year, and value columns will be populated automatically.')}
+          <p class="note tax-note">
+            ${uiIcon('info', 'ui-ico ui-ico-sm')}
+            <span>${L('<b>Tips DJP Online:</b> Klik tombol <b>"Salin Format Tabel DJP"</b> di atas, lalu buka portal DJP Online atau lembar kerja e-Form, dan langsung tekan <b>Paste (Ctrl+V / Cmd+V)</b>. Seluruh kolom Kode, Nama, Tahun, dan Nilai akan terisi secara otomatis.', '<b>DJP Online Tip:</b> Click <b>"Copy DJP Table"</b> above, then open DJP Online portal or e-Form spreadsheet, and press <b>Paste (Ctrl+V / Cmd+V)</b>. All code, name, year, and value columns will be populated automatically.')}</span>
           </p>
         `;
       } else if (currentTab === 'pph21') {
@@ -7514,19 +7759,19 @@
 
         tabBody = `
           <div class="tax-calc-card">
-            <b style="display:block;margin-bottom:12px;font-size:14px;">🧮 ${L('Parameter Gaji & Status PTKP Karyawan', 'Salary & PTKP Status Parameters')}</b>
-            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-              <div style="flex:1;min-width:180px;">
-                <label for="tax-pph-gross-input" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Gaji Pokok & Tunjangan / Bulan (IDR)', 'Gross Monthly Salary & Allowances (IDR)')}</label>
-                <input type="number" id="tax-pph-gross-input" value="${pphGross}" min="0" step="100000" style="width:100%;font-size:13px;font-weight:600;">
+            <b class="tax-card-title">${uiIcon('calculator')} ${L('Parameter Gaji & Status PTKP Karyawan', 'Salary & PTKP Status Parameters')}</b>
+            <div class="tax-form-row">
+              <div class="tax-field">
+                <label for="tax-pph-gross-input">${L('Gaji Pokok & Tunjangan / Bulan (IDR)', 'Gross Monthly Salary & Allowances (IDR)')}</label>
+                <input type="number" id="tax-pph-gross-input" class="tax-input-strong" value="${pphGross}" min="0" step="100000">
               </div>
-              <div style="flex:1;min-width:200px;">
-                <label for="tax-pph-ptkp-select" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Status PTKP (Tanggungan)', 'PTKP Status (Exemption)')}</label>
-                <select id="tax-pph-ptkp-select" style="width:100%;">${ptkpOpts}</select>
+              <div class="tax-field">
+                <label for="tax-pph-ptkp-select">${L('Status PTKP (Tanggungan)', 'PTKP Status (Exemption)')}</label>
+                <select id="tax-pph-ptkp-select">${ptkpOpts}</select>
               </div>
-              <div style="flex:1;min-width:160px;">
-                <label for="tax-pph-pension-input" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Iuran Pensiun / BPJS TK / Bulan', 'Monthly Pension / BPJS Fee')}</label>
-                <input type="number" id="tax-pph-pension-input" value="${pphPension}" min="0" step="10000" style="width:100%;font-size:13px;">
+              <div class="tax-field">
+                <label for="tax-pph-pension-input">${L('Iuran Pensiun / BPJS TK / Bulan', 'Monthly Pension / BPJS Fee')}</label>
+                <input type="number" id="tax-pph-pension-input" value="${pphPension}" min="0" step="10000">
               </div>
             </div>
           </div>
@@ -7535,15 +7780,15 @@
       } else if (currentTab === 'umkm') {
         tabBody = `
           <div class="tax-calc-card">
-            <b style="display:block;margin-bottom:12px;font-size:14px;">🏪 ${L('PPh Final UMKM 0,5% (PP 55 Tahun 2022)', 'UMKM Final Tax 0.5% (Govt Reg 55/2022)')}</b>
-            <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-              <div style="flex:2;min-width:200px;">
-                <label for="tax-umkm-gross-input" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Total Peredaran Bruto / Omzet Setahun (IDR)', 'Total Annual Gross Revenue / Turnover (IDR)')}</label>
-                <input type="number" id="tax-umkm-gross-input" value="${umkmGross}" min="0" step="1000000" style="width:100%;font-size:13px;font-weight:600;">
+            <b class="tax-card-title">${uiIcon('store')} ${L('PPh Final UMKM 0,5% (PP 55 Tahun 2022)', 'UMKM Final Tax 0.5% (Govt Reg 55/2022)')}</b>
+            <div class="tax-form-row">
+              <div class="tax-field-wide">
+                <label for="tax-umkm-gross-input">${L('Total Peredaran Bruto / Omzet Setahun (IDR)', 'Total Annual Gross Revenue / Turnover (IDR)')}</label>
+                <input type="number" id="tax-umkm-gross-input" class="tax-input-strong" value="${umkmGross}" min="0" step="1000000">
               </div>
-              <div style="flex:1;min-width:180px;">
-                <label for="tax-umkm-entity-select" style="font-size:11px;font-weight:600;color:var(--muted);display:block;margin-bottom:4px;">${L('Bentuk Wajib Pajak', 'Taxpayer Entity Type')}</label>
-                <select id="tax-umkm-entity-select" style="width:100%;">
+              <div class="tax-field">
+                <label for="tax-umkm-entity-select">${L('Bentuk Wajib Pajak', 'Taxpayer Entity Type')}</label>
+                <select id="tax-umkm-entity-select">
                   <option value="op" ${!umkmCorporate ? 'selected' : ''}>${L('Orang Pribadi (Bebas s.d Rp 500 Jt)', 'Individual (Exempt up to Rp 500M)')}</option>
                   <option value="badan" ${umkmCorporate ? 'selected' : ''}>${L('Badan Usaha CV / PT (Langsung 0.5%)', 'Corporate CV / PT (Flat 0.5%)')}</option>
                 </select>
@@ -7553,45 +7798,46 @@
           </div>
 
           <div class="tax-calc-card">
-            <b style="display:block;margin-bottom:10px;font-size:13px;">📋 ${L('Panduan Kode Billing & Setoran DJP Online', 'DJP Online Billing Code & Payment Guide')}</b>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:12px;margin-bottom:12px;">
-              <div style="background:var(--bg-hover,#f8fafc);padding:10px 12px;border-radius:8px;border:1px solid var(--line);">
-                <small style="color:var(--muted);display:block;font-size:10px;">KODE AKUN PAJAK (KAP)</small>
-                <b style="font-size:16px;font-family:ui-monospace,SFMono-Regular,monospace;color:var(--accent,#34d399);">411128</b>
-                <small style="color:var(--muted);display:block;font-size:10px;">PPh Final</small>
+            <b class="tax-card-title">${uiIcon('file-text')} ${L('Panduan Kode Billing & Setoran DJP Online', 'DJP Online Billing Code & Payment Guide')}</b>
+            <div class="tax-billing-grid">
+              <div class="tax-billing-card">
+                <small>KODE AKUN PAJAK (KAP)</small>
+                <b class="tax-billing-code">411128</b>
+                <small>PPh Final</small>
               </div>
-              <div style="background:var(--bg-hover,#f8fafc);padding:10px 12px;border-radius:8px;border:1px solid var(--line);">
-                <small style="color:var(--muted);display:block;font-size:10px;">KODE JENIS SETORAN (KJS)</small>
-                <b style="font-size:16px;font-family:ui-monospace,SFMono-Regular,monospace;color:var(--accent,#34d399);">420</b>
-                <small style="color:var(--muted);display:block;font-size:10px;">PPh Final UMKM PP 55/2022</small>
+              <div class="tax-billing-card">
+                <small>KODE JENIS SETORAN (KJS)</small>
+                <b class="tax-billing-code">420</b>
+                <small>PPh Final UMKM PP 55/2022</small>
               </div>
-              <div style="background:var(--bg-hover,#f8fafc);padding:10px 12px;border-radius:8px;border:1px solid var(--line);">
-                <small style="color:var(--muted);display:block;font-size:10px;">BATAS WAKTU SETOR</small>
-                <b style="font-size:15px;color:var(--ink);">Tgl 15</b>
-                <small style="color:var(--muted);display:block;font-size:10px;">Bulan kalender berikutnya</small>
+              <div class="tax-billing-card">
+                <small>BATAS WAKTU SETOR</small>
+                <b class="tax-billing-val">Tgl 15</b>
+                <small>Bulan kalender berikutnya</small>
               </div>
             </div>
-            <p class="note" style="font-size:11px;color:var(--muted);line-height:1.5;">
-              ${L('💡 <b>Ketentuan PP 55/2022:</b> Pengusaha Orang Pribadi dengan omzet tidak lebih dari Rp 4,8 Miliar per tahun dapat memanfaatkan skema PPh Final 0,5% selama maksimal 7 tahun. Bagian omzet sampai dengan Rp 500 Juta dalam satu tahun pajak tidak dikenai pajak sama sekali.', '💡 <b>PP 55/2022 Rules:</b> Individual entrepreneurs with annual gross revenue up to Rp 4.8 Billion can use the 0.5% final tax scheme for up to 7 years. The first Rp 500 Million of revenue is completely tax-exempt.')}
+            <p class="note tax-note">
+              ${uiIcon('info', 'ui-ico ui-ico-sm')}
+              <span>${L('<b>Ketentuan PP 55/2022:</b> Pengusaha Orang Pribadi dengan omzet tidak lebih dari Rp 4,8 Miliar per tahun dapat memanfaatkan skema PPh Final 0,5% selama maksimal 7 tahun. Bagian omzet sampai dengan Rp 500 Juta dalam satu tahun pajak tidak dikenai pajak sama sekali.', '<b>PP 55/2022 Rules:</b> Individual entrepreneurs with annual gross revenue up to Rp 4.8 Billion can use the 0.5% final tax scheme for up to 7 years. The first Rp 500 Million of revenue is completely tax-exempt.')}</span>
             </p>
           </div>
         `;
       } else if (currentTab === 'zakat') {
         tabBody = `
           <div class="tax-calc-card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px;">
-              <b style="font-size:14px;">🪙 ${L('Kalkulator Zakat Maal & Zakat Profesi (BAZNAS)', 'Zakat Maal & Income Calculator (BAZNAS)')}</b>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <label for="tax-zakat-gold-input" style="font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap;">${L('Harga Emas / Gram:', 'Gold Price / Gram:')}</label>
-                <input type="number" id="tax-zakat-gold-input" value="${zakatGoldPrice}" min="100000" step="10000" style="width:130px;font-size:12px;font-weight:600;text-align:right;">
+            <div class="tax-zakat-head">
+              <b class="tax-card-title">${uiIcon('coins')} ${L('Kalkulator Zakat Maal & Zakat Profesi (BAZNAS)', 'Zakat Maal & Income Calculator (BAZNAS)')}</b>
+              <div class="tax-zakat-gold-wrap">
+                <label for="tax-zakat-gold-input">${L('Harga Emas / Gram:', 'Gold Price / Gram:')}</label>
+                <input type="number" id="tax-zakat-gold-input" class="tax-zakat-gold-input" value="${zakatGoldPrice}" min="100000" step="10000">
               </div>
             </div>
           </div>
           <div id="tax-zakat-results">${renderZakatResults()}</div>
 
-          <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
-            <button type="button" class="btn primary" id="tax-zakat-record-btn" style="display:flex;align-items:center;gap:6px;">
-              <span>🪙</span>
+          <div class="tax-zakat-footer">
+            <button type="button" class="btn primary" id="tax-zakat-record-btn">
+              ${uiIcon('coins')}
               <span>${L('Catat Pembayaran Zakat ke Jurnal', 'Record Zakat Payment to Journal')}</span>
             </button>
           </div>
@@ -7600,26 +7846,26 @@
 
       return `
         <div class="tax-hub-wrap tax-djp-modal-wrap">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-            <span style="font-size:24px;">🇮🇩</span>
+          <div class="tax-modal-header">
+            <span class="tax-modal-icon">${icon('scale')}</span>
             <div>
-              <b style="font-size:15px;display:block;">${L('Pajak DJP Online & Zakat Hub', 'Indonesian Tax & Zakat Hub')}</b>
-              <small style="color:var(--muted);">${L('Kepatuhan resmi SPT 1770, kalkulator PPh 21 TER 2024, PPh Final UMKM 0,5%, dan Zakat Maal BAZNAS.', 'Official SPT 1770 recap, PPh 21 TER 2024 calculator, UMKM 0.5% tax, and BAZNAS Zakat Maal.')}</small>
+              <b class="tax-modal-title">${L('Pajak DJP Online & Zakat Hub', 'Indonesian Tax & Zakat Hub')}</b>
+              <small class="tax-modal-sub">${L('Kepatuhan resmi SPT 1770, kalkulator PPh 21 TER 2024, PPh Final UMKM 0,5%, dan Zakat Maal BAZNAS.', 'Official SPT 1770 recap, PPh 21 TER 2024 calculator, UMKM 0.5% tax, and BAZNAS Zakat Maal.')}</small>
             </div>
           </div>
 
           <div class="tax-hub-tabs" role="tablist">
-            <button type="button" class="tax-hub-tab-btn ${currentTab === 'assets' ? 'active' : ''}" data-tab="assets">📑 ${L('Lampiran Harta (SPT 1770)', 'Asset Registry (SPT 1770)')}</button>
-            <button type="button" class="tax-hub-tab-btn ${currentTab === 'pph21' ? 'active' : ''}" data-tab="pph21">🧮 ${L('PPh 21 TER 2024', 'PPh 21 TER 2024')}</button>
-            <button type="button" class="tax-hub-tab-btn ${currentTab === 'umkm' ? 'active' : ''}" data-tab="umkm">🏪 ${L('PPh UMKM 0.5%', 'UMKM Final Tax 0.5%')}</button>
-            <button type="button" class="tax-hub-tab-btn ${currentTab === 'zakat' ? 'active' : ''}" data-tab="zakat">🪙 ${L('Zakat Maal & Profesi', 'Zakat Maal & Income')}</button>
+            <button type="button" class="tax-hub-tab-btn ${currentTab === 'assets' ? 'active' : ''}" data-tab="assets">${uiIcon('file-text', 'ui-ico ui-ico-sm')} ${L('Lampiran Harta (SPT 1770)', 'Asset Registry (SPT 1770)')}</button>
+            <button type="button" class="tax-hub-tab-btn ${currentTab === 'pph21' ? 'active' : ''}" data-tab="pph21">${uiIcon('calculator', 'ui-ico ui-ico-sm')} ${L('PPh 21 TER 2024', 'PPh 21 TER 2024')}</button>
+            <button type="button" class="tax-hub-tab-btn ${currentTab === 'umkm' ? 'active' : ''}" data-tab="umkm">${uiIcon('store', 'ui-ico ui-ico-sm')} ${L('PPh UMKM 0.5%', 'UMKM Final Tax 0.5%')}</button>
+            <button type="button" class="tax-hub-tab-btn ${currentTab === 'zakat' ? 'active' : ''}" data-tab="zakat">${uiIcon('coins', 'ui-ico ui-ico-sm')} ${L('Zakat Maal & Profesi', 'Zakat Maal & Income')}</button>
           </div>
 
           <div id="tax-hub-tab-content">
             ${tabBody}
           </div>
 
-          <div class="form-actions" style="margin-top:16px;">
+          <div class="form-actions tax-form-actions">
             <button type="button" class="btn" data-action="modal-close">${L('Tutup', 'Close')}</button>
           </div>
         </div>
@@ -7637,72 +7883,73 @@
           <div class="tax-calc-grid">
             <div class="tax-metric-box">
               <span>${L('Kategori TER & Tarif Pemotongan', 'TER Category & Rate')}</span>
-              <b style="color:var(--accent,#34d399);">${pphRes.terCategory} · ${(pphRes.terRate * 100).toFixed(2)}%</b>
-              <small style="color:var(--muted);font-size:10px;">PP 58/2023 Pasal 2 ayat (1)</small>
+              <b class="tone-accent">${pphRes.terCategory} · ${(pphRes.terRate * 100).toFixed(2)}%</b>
+              <small class="tax-metric-sub">PP 58/2023 Pasal 2 ayat (1)</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Potongan PPh 21 / Bulan (Jan–Nov)', 'Monthly Withholding (Jan–Nov)')}</span>
-              <b style="color:#ef4444;">${formatIdr(pphRes.monthlyTaxWithholding)}</b>
-              <small style="color:var(--muted);font-size:10px;">Total Jan-Nov: ${formatIdr(pphRes.janToNovTotal)}</small>
+              <b class="tone-neg">${formatIdr(pphRes.monthlyTaxWithholding)}</b>
+              <small class="tax-metric-sub">Total Jan-Nov: ${formatIdr(pphRes.janToNovTotal)}</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Take Home Pay Bersih / Bulan', 'Net Take-Home Pay / Month')}</span>
-              <b style="color:var(--ink);">${formatIdr(pphRes.takeHomePayMonthly)}</b>
-              <small style="color:var(--muted);font-size:10px;">${L('Setelah pajak & iuran', 'After tax & fees')}</small>
+              <b class="tone-ink">${formatIdr(pphRes.takeHomePayMonthly)}</b>
+              <small class="tax-metric-sub">${L('Setelah pajak & iuran', 'After tax & fees')}</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Penyesuaian Pajak Masa Desember', 'December Tax Adjustment')}</span>
-              <b style="color:${isRefund ? '#10b981' : '#f59e0b'};">${decDisplay}</b>
-              <small style="color:var(--muted);font-size:10px;">${isRefund ? L('Lebih Potong (dikembalikan pemberi kerja)', 'Overwithheld (employer refund)') : L('Hitung ulang Pasal 17 UU HPP', 'Article 17 HPP Recalculation')}</small>
+              <b class="${isRefund ? 'tone-pos' : 'tone-warn'}">${decDisplay}</b>
+              <small class="tax-metric-sub">${isRefund ? L('Lebih Potong (dikembalikan pemberi kerja)', 'Overwithheld (employer refund)') : L('Hitung ulang Pasal 17 UU HPP', 'Article 17 HPP Recalculation')}</small>
             </div>
           </div>
         </div>
 
         <div class="tax-calc-card">
-          <b style="display:block;margin-bottom:10px;font-size:13px;">📊 ${L('Rincian Perhitungan Pajak Setahun (Pasal 17 UU HPP)', 'Annual Tax Calculation Breakdown (Article 17 UU HPP)')}</b>
+          <b class="tax-card-title">${uiIcon('reports')} ${L('Rincian Perhitungan Pajak Setahun (Pasal 17 UU HPP)', 'Annual Tax Calculation Breakdown (Article 17 UU HPP)')}</b>
           <table class="tax-breakdown-table">
             <tbody>
               <tr>
                 <td><b>${L('Penghasilan Bruto Setahun (12x Gaji)', 'Annual Gross Income (12x)')}</b></td>
-                <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.annualGross)}</td>
+                <td class="tax-num-cell">${formatIdr(pphRes.annualGross)}</td>
               </tr>
               <tr>
-                <td style="color:var(--muted);">${L('Biaya Jabatan (5% maks Rp 6.000.000 / tahun)', 'Occupational Fee (5% max Rp 6M/year)')}</td>
-                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualBiayaJabatan)}</td>
+                <td class="tone-muted">${L('Biaya Jabatan (5% maks Rp 6.000.000 / tahun)', 'Occupational Fee (5% max Rp 6M/year)')}</td>
+                <td class="tax-num-cell tone-neg">− ${formatIdr(pphRes.annualBiayaJabatan)}</td>
               </tr>
               ${pphRes.annualPensionFee > 0 ? `
               <tr>
-                <td style="color:var(--muted);">${L('Iuran Pensiun / BPJS Setahun', 'Annual Pension / BPJS')}</td>
-                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.annualPensionFee)}</td>
+                <td class="tone-muted">${L('Iuran Pensiun / BPJS Setahun', 'Annual Pension / BPJS')}</td>
+                <td class="tax-num-cell tone-neg">− ${formatIdr(pphRes.annualPensionFee)}</td>
               </tr>` : ''}
               <tr>
                 <td><b>${L('Penghasilan Neto Setahun', 'Annual Net Income')}</b></td>
-                <td style="text-align:right;font-weight:600;">${formatIdr(pphRes.netAnnualIncome)}</td>
+                <td class="tax-num-cell">${formatIdr(pphRes.netAnnualIncome)}</td>
               </tr>
               <tr>
-                <td style="color:var(--muted);">${L('Penghasilan Tidak Kena Pajak (PTKP)', 'Tax-Free Income (PTKP)')} (${escape(pphRes.ptkpStatus)})</td>
-                <td style="text-align:right;color:#ef4444;">− ${formatIdr(pphRes.ptkpAmount)}</td>
+                <td class="tone-muted">${L('Penghasilan Tidak Kena Pajak (PTKP)', 'Tax-Free Income (PTKP)')} (${escape(pphRes.ptkpStatus)})</td>
+                <td class="tax-num-cell tone-neg">− ${formatIdr(pphRes.ptkpAmount)}</td>
               </tr>
-              <tr style="background:var(--bg-hover,#f8fafc);font-weight:700;">
+              <tr class="tax-row-highlight">
                 <td>${L('Penghasilan Kena Pajak (PKP)', 'Taxable Income (PKP)')}</td>
-                <td style="text-align:right;color:var(--accent,#34d399);">${formatIdr(pphRes.pkp)}</td>
+                <td class="tax-num-cell tone-accent">${formatIdr(pphRes.pkp)}</td>
               </tr>
               <tr>
                 <td><b>${L('Total PPh 21 Terutang Setahun (Pasal 17)', 'Total Annual Tax Due (Article 17)')}</b></td>
-                <td style="text-align:right;font-weight:700;color:#ef4444;">${formatIdr(pphRes.annualTaxPasal17)}</td>
+                <td class="tax-num-cell tone-neg">${formatIdr(pphRes.annualTaxPasal17)}</td>
               </tr>
               <tr>
-                <td style="color:var(--muted);">${L('Total Pemotongan Jan – Nov (11 Bulan TER)', 'Total Jan–Nov Withholding (11x TER)')}</td>
-                <td style="text-align:right;">${formatIdr(pphRes.janToNovTotal)}</td>
+                <td class="tone-muted">${L('Total Pemotongan Jan – Nov (11 Bulan TER)', 'Total Jan–Nov Withholding (11x TER)')}</td>
+                <td class="tax-num-cell">${formatIdr(pphRes.janToNovTotal)}</td>
               </tr>
-              <tr style="background:${isRefund ? 'rgba(16, 185, 129, 0.1)' : 'rgba(245, 158, 11, 0.08)'};font-weight:700;">
-                <td style="color:${isRefund ? '#047857' : '#b45309'};">${isRefund ? L('Lebih Potong PPh 21 Masa Desember (Restitusi)', 'December PPh 21 Overwithholding (Refund)') : L('Sisa PPh 21 Dipotong di Masa Desember', 'Remaining PPh 21 Withheld in December')}</td>
-                <td style="text-align:right;color:${isRefund ? '#047857' : '#b45309'};">${decDisplay}</td>
+              <tr class="${isRefund ? 'tax-row-refund' : 'tax-row-due'}">
+                <td>${isRefund ? L('Lebih Potong PPh 21 Masa Desember (Restitusi)', 'December PPh 21 Overwithholding (Refund)') : L('Sisa PPh 21 Dipotong di Masa Desember', 'Remaining PPh 21 Withheld in December')}</td>
+                <td class="tax-num-cell">${decDisplay}</td>
               </tr>
             </tbody>
           </table>
-          <p class="note" style="margin-top:10px;font-size:11px;color:var(--muted);line-height:1.5;">
-            ${L('💡 <b>Sistem TER 2024:</b> Mulai 1 Januari 2024, perusahaan memotong pajak bulan Januari–November memakai tabel TER (Tarif Efektif Rata-rata PP 58/2023) tanpa perlu menghitung biaya jabatan dan PTKP setiap bulan. Pada bulan Desember, perusahaan menghitung total pajak setahun memakai tarif progresif Pasal 17 UU HPP, lalu dikurangi pemotongan Jan–Nov.', '💡 <b>TER 2024 Mechanism:</b> Starting Jan 1, 2024, employers withhold taxes for Jan–Nov using TER brackets without monthly PTKP calculations. In December, employers reconcile annual taxes using progressive Article 17 rates less Jan–Nov withholdings.')}
+          <p class="note tax-note">
+            ${uiIcon('info', 'ui-ico ui-ico-sm')}
+            <span>${L('<b>Sistem TER 2024:</b> Mulai 1 Januari 2024, perusahaan memotong pajak bulan Januari–November memakai tabel TER (Tarif Efektif Rata-rata PP 58/2023) tanpa perlu menghitung biaya jabatan dan PTKP setiap bulan. Pada bulan Desember, perusahaan menghitung total pajak setahun memakai tarif progresif Pasal 17 UU HPP, lalu dikurangi pemotongan Jan–Nov.', '<b>TER 2024 Mechanism:</b> Starting Jan 1, 2024, employers withhold taxes for Jan–Nov using TER brackets without monthly PTKP calculations. In December, employers reconcile annual taxes using progressive Article 17 rates less Jan–Nov withholdings.')}</span>
           </p>
         </div>`;
     }
@@ -7710,32 +7957,35 @@
     function renderUmkmResults() {
       const umkmRes = F.calculateUmkmFinalTax({ annualGross: umkmGross, isCorporate: umkmCorporate });
       const ineligibleBanner = !umkmRes.isEligible ? `
-        <div class="tax-umkm-warning" style="background:rgba(239,68,68,0.12);border:1px solid var(--danger,#ef4444);border-radius:10px;padding:10px 14px;margin-top:12px;font-size:12px;color:var(--danger,#ef4444);">
-          ⚠️ <b>${L('Melebihi Batas Omzet UMKM (Rp 4,8 Miliar/tahun)', 'Exceeds UMKM Turnover Cap (Rp 4.8 Billion/year)')}:</b>
-          ${L('Sesuai PP 55/2022, wajib pajak dengan peredaran bruto di atas Rp 4,8 Miliar setahun tidak lagi memenuhi syarat skema PPh Final 0,5% dan wajib beralih ke pembukuan normal (tarif Pasal 17 / Pasal 31E) pada tahun pajak berikutnya.', 'Under PP 55/2022, taxpayers exceeding Rp 4.8 Billion annual gross turnover are ineligible for the 0.5% final tax scheme and must transition to standard bookkeeping (Article 17 / 31E).')}
+        <div class="tax-umkm-warning">
+          ${uiIcon('alert', 'ui-ico ui-ico-sm')}
+          <div>
+            <b>${L('Melebihi Batas Omzet UMKM (Rp 4,8 Miliar/tahun)', 'Exceeds UMKM Turnover Cap (Rp 4.8 Billion/year)')}:</b>
+            ${L('Sesuai PP 55/2022, wajib pajak dengan peredaran bruto di atas Rp 4,8 Miliar setahun tidak lagi memenuhi syarat skema PPh Final 0,5% dan wajib beralih ke pembukuan normal (tarif Pasal 17 / Pasal 31E) pada tahun pajak berikutnya.', 'Under PP 55/2022, taxpayers exceeding Rp 4.8 Billion annual gross turnover are ineligible for the 0.5% final tax scheme and must transition to standard bookkeeping (Article 17 / 31E).')}
+          </div>
         </div>` : '';
       return `
         ${ineligibleBanner}
-        <div class="tax-calc-grid" style="margin-top:14px;">
+        <div class="tax-calc-grid tax-calc-grid-mt">
           <div class="tax-metric-box">
             <span>${L('Omzet Bebas Pajak (Fasilitas PP 55)', 'Tax-Free Turnover (PP 55)')}</span>
-            <b style="color:var(--accent,#34d399);">${formatIdr(umkmRes.exemptRevenue)}</b>
-            <small style="color:var(--muted);font-size:10px;">${umkmCorporate ? L('Tidak berlaku untuk Badan', 'Not applicable for Corp') : L('Bebas s.d. Rp 500 Juta', 'Exempt up to Rp 500M')}</small>
+            <b class="tone-accent">${formatIdr(umkmRes.exemptRevenue)}</b>
+            <small class="tax-metric-sub">${umkmCorporate ? L('Tidak berlaku untuk Badan', 'Not applicable for Corp') : L('Bebas s.d. Rp 500 Juta', 'Exempt up to Rp 500M')}</small>
           </div>
           <div class="tax-metric-box">
             <span>${L('Omzet Kena Pajak', 'Taxable Turnover')}</span>
-            <b style="color:var(--ink);">${formatIdr(umkmRes.taxableRevenue)}</b>
-            <small style="color:var(--muted);font-size:10px;">${L('Dasar pengenaan pajak', 'Tax base')}</small>
+            <b class="tone-ink">${formatIdr(umkmRes.taxableRevenue)}</b>
+            <small class="tax-metric-sub">${L('Dasar pengenaan pajak', 'Tax base')}</small>
           </div>
           <div class="tax-metric-box">
             <span>${L('Total PPh Final Setahun (0,5%)', 'Annual Final Tax (0.5%)')}</span>
-            <b style="color:#ef4444;">${formatIdr(umkmRes.annualTax)}</b>
-            <small style="color:var(--muted);font-size:10px;">Tarif efektif: ${(umkmRes.effectiveRate * 100).toFixed(2)}%</small>
+            <b class="tone-neg">${formatIdr(umkmRes.annualTax)}</b>
+            <small class="tax-metric-sub">Tarif efektif: ${(umkmRes.effectiveRate * 100).toFixed(2)}%</small>
           </div>
           <div class="tax-metric-box">
             <span>${L('Estimasi Setoran per Bulan', 'Estimated Monthly Payment')}</span>
-            <b style="color:var(--ink);">${formatIdr(umkmRes.monthlyTax)}</b>
-            <small style="color:var(--muted);font-size:10px;">${L('Disetor via e-Billing DJP', 'Paid via DJP e-Billing')}</small>
+            <b class="tone-ink">${formatIdr(umkmRes.monthlyTax)}</b>
+            <small class="tax-metric-sub">${L('Disetor via e-Billing DJP', 'Paid via DJP e-Billing')}</small>
           </div>
         </div>`;
     }
@@ -7746,16 +7996,16 @@
         <div class="tax-calc-card">
           <div class="zakat-status-banner ${zakatRes.isMaalNisabMet ? 'wajib' : 'belum'}">
             <div>
-              <b style="font-size:14px;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};display:block;">
-                ${zakatRes.isMaalNisabMet ? '🟢 ' + L('Wajib Membayar Zakat Maal (Mencapai Nisab 85g Emas)', 'Zakat Maal Obligatory (Nisab Reached)') : '⚪ ' + L('Belum Wajib Zakat Maal (Harta Bersih di Bawah Nisab)', 'Zakat Maal Not Due Yet (Below Nisab)')}
+              <b class="tax-zakat-status-title ${zakatRes.isMaalNisabMet ? 'tone-accent' : 'tone-muted'}">
+                ${zakatRes.isMaalNisabMet ? statusDot('pos') + ' ' + L('Wajib Membayar Zakat Maal (Mencapai Nisab 85g Emas)', 'Zakat Maal Obligatory (Nisab Reached)') : statusDot('muted') + ' ' + L('Belum Wajib Zakat Maal (Harta Bersih di Bawah Nisab)', 'Zakat Maal Not Due Yet (Below Nisab)')}
               </b>
-              <small style="color:var(--muted);font-size:11px;">
+              <small class="tax-summary-sub">
                 ${L('Nisab 85g Emas', 'Nisab 85g Gold')}: <b>${formatIdr(zakatRes.nisabAnnual)}</b> · ${L('Harta Bersih Anda', 'Your Net Wealth')}: <b>${formatIdr(zakatRes.netZakatableWealth)}</b>
               </small>
             </div>
-            <div style="text-align:right;">
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Maal Terutang (2,5%)', 'Zakat Maal Due (2.5%)')}</span>
-              <b style="font-size:20px;display:block;color:${zakatRes.isMaalNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatAmountIdr)}</b>
+            <div class="tax-text-right">
+              <span class="tax-summary-label">${L('Zakat Maal Terutang (2,5%)', 'Zakat Maal Due (2.5%)')}</span>
+              <b class="tax-zakat-amount ${zakatRes.isMaalNisabMet ? 'tone-accent' : 'tone-muted'}">${formatIdr(zakatRes.zakatAmountIdr)}</b>
             </div>
           </div>
 
@@ -7763,41 +8013,42 @@
             <div class="tax-metric-box">
               <span>${L('Kas & Setara Kas (Tabungan/Giro)', 'Cash & Bank Balances')}</span>
               <b>${formatIdr(zakatRes.cashAndEquivalents)}</b>
-              <small style="color:var(--muted);font-size:10px;">${L('Terdeteksi dari akun likuid', 'Detected from liquid accounts')}</small>
+              <small class="tax-metric-sub">${L('Terdeteksi dari akun likuid', 'Detected from liquid accounts')}</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Emas Batangan & Logam Mulia', 'Gold & Precious Metals')}</span>
               <b>${formatIdr(zakatRes.goldAndPrecious)}</b>
-              <small style="color:var(--muted);font-size:10px;">${L('Simpanan emas & koin', 'Gold holdings & bullion')}</small>
+              <small class="tax-metric-sub">${L('Simpanan emas & koin', 'Gold holdings & bullion')}</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Investasi Pasar Modal (Saham/RD)', 'Market Securities (Stocks/Funds)')}</span>
               <b>${formatIdr(zakatRes.investments)}</b>
-              <small style="color:var(--muted);font-size:10px;">${L('Surat berharga likuid', 'Liquid investment assets')}</small>
+              <small class="tax-metric-sub">${L('Surat berharga likuid', 'Liquid investment assets')}</small>
             </div>
             <div class="tax-metric-box">
               <span>${L('Utang Jatuh Tempo / Utang Lancar', 'Short-Term Liabilities')}</span>
-              <b style="color:#ef4444;">− ${formatIdr(zakatRes.shortTermLiabilities)}</b>
-              <small style="color:var(--muted);font-size:10px;">${L('Pengurang harta zakat', 'Zakat wealth deduction')}</small>
+              <b class="tone-neg">− ${formatIdr(zakatRes.shortTermLiabilities)}</b>
+              <small class="tax-metric-sub">${L('Pengurang harta zakat', 'Zakat wealth deduction')}</small>
             </div>
           </div>
         </div>
 
         <div class="tax-calc-card">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+          <div class="tax-profesi-head">
             <div>
-              <b style="font-size:13px;display:block;">💼 ${L('Zakat Penghasilan / Profesi Bulanan', 'Monthly Income / Professional Zakat')}</b>
-              <small style="color:var(--muted);font-size:11px;">
+              <b class="tax-section-title">${uiIcon('briefcase')} ${L('Zakat Penghasilan / Profesi Bulanan', 'Monthly Income / Professional Zakat')}</b>
+              <small class="tax-summary-sub">
                 ${L('Nisab Bulanan (85g emas / 12)', 'Monthly Nisab (85g gold / 12)')}: <b>${formatIdr(zakatRes.nisabMonthly)}</b> · ${L('Pemasukan Bulanan', 'Monthly Income')}: <b>${formatIdr(zakatRes.monthlyIncome)}</b>
               </small>
             </div>
-            <div style="text-align:right;">
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${L('Zakat Profesi (2,5%)', 'Income Zakat (2.5%)')}</span>
-              <b style="font-size:18px;display:block;color:${zakatRes.isIncomeNisabMet ? 'var(--accent,#34d399)' : 'var(--muted)'};">${formatIdr(zakatRes.zakatProfesiMonthlyIdr)} / bln</b>
+            <div class="tax-text-right">
+              <span class="tax-summary-label">${L('Zakat Profesi (2,5%)', 'Income Zakat (2.5%)')}</span>
+              <b class="tax-profesi-amount ${zakatRes.isIncomeNisabMet ? 'tone-accent' : 'tone-muted'}">${formatIdr(zakatRes.zakatProfesiMonthlyIdr)} / bln</b>
             </div>
           </div>
-          <p class="note" style="font-size:11px;color:var(--muted);line-height:1.5;">
-            ${L('💡 <b>Ketentuan Zakat BAZNAS:</b> Sesuai Keputusan Ketua BAZNAS, nishab zakat pendapatan/profesi setara dengan nilai 85 gram emas per tahun (atau 7,08 gram emas per bulan). Zakat dikeluarkan sebesar 2,5% dari penghasilan bruto atau neto sebelum kebutuhan pokok sekunder.', '💡 <b>BAZNAS Zakat Guidance:</b> By BAZNAS decree, the nisab for income zakat equals 85 grams of gold per year (or ~7.08 grams per month). Zakat rate is 2.5% of income once the nisab is met.')}
+          <p class="note tax-note">
+            ${uiIcon('info', 'ui-ico ui-ico-sm')}
+            <span>${L('<b>Ketentuan Zakat BAZNAS:</b> Sesuai Keputusan Ketua BAZNAS, nishab zakat pendapatan/profesi setara dengan nilai 85 gram emas per tahun (atau 7,08 gram emas per bulan). Zakat dikeluarkan sebesar 2,5% dari penghasilan bruto atau neto sebelum kebutuhan pokok sekunder.', '<b>BAZNAS Zakat Guidance:</b> By BAZNAS decree, the nisab for income zakat equals 85 grams of gold per year (or ~7.08 grams per month). Zakat rate is 2.5% of income once the nisab is met.')}</span>
           </p>
         </div>`;
     }
@@ -11560,7 +11811,7 @@
   $('#sidebar-pin').addEventListener('click',()=>{sidebarPinned=!sidebarPinned;try{localStorage.setItem('inveys-sidebar-pinned',String(sidebarPinned));}catch{}syncSidebar();});
   for(const id of ['sidebar-close','nav-backdrop'])$('#'+id).addEventListener('click',()=>{setSidebarOpen(false);$('#menu-button').focus();});
   window.addEventListener('resize',syncSidebar);
-  document.addEventListener('click',event=>{const current=event.target.closest('.report-popover,.quick-popover');for(const item of $$('.report-popover[open],.quick-popover[open]'))if(item!==current)item.open=false;});
+  document.addEventListener('click',event=>{const current=event.target.closest('.report-popover,.quick-popover,.topbar-prefs-popover');for(const item of $$('.report-popover[open],.quick-popover[open],.topbar-prefs-popover[open]'))if(item!==current)item.open=false;});
   function minimizeOutsideChat(event){
     if(quickMinimized||event.target.closest?.('.quick-dock,.quick-launcher,#modal')||$('#modal').open||['quick-camera-file','quick-upload-file'].includes(event.target.id))return;
     const dock=$('.quick-dock');
@@ -11601,7 +11852,7 @@
       }
     } catch(e) {}
   });
-  document.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){const target=event.target.closest?.('[role="button"][data-action], svg [data-action]');if(target?.dataset.action){event.preventDefault();act(target.dataset.action);}}if(event.key==='Escape')for(const item of $$('.report-popover[open],.quick-popover[open]')){item.open=false;if(item.classList?.contains?.('quick-popover'))item.querySelector('summary')?.focus();}if(event.key==='Escape'&&sidebarOpen){setSidebarOpen(false);$('#menu-button').focus();}});
+  document.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){const target=event.target.closest?.('[role="button"][data-action], svg [data-action]');if(target?.dataset.action){event.preventDefault();act(target.dataset.action);}}if(event.key==='Escape')for(const item of $$('.report-popover[open],.quick-popover[open],.topbar-prefs-popover[open]')){item.open=false;if(item.classList?.contains?.('quick-popover')||item.classList?.contains?.('topbar-prefs-popover'))item.querySelector('summary')?.focus();}if(event.key==='Escape'&&sidebarOpen){setSidebarOpen(false);$('#menu-button').focus();}});
   document.addEventListener('keydown',event=>{if(event.target?.id==='quick-text'&&event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();quickSend(event.target.value,$('#quick-account')?.value||quickAccount);}});
   async function checkServerAuth(){
     try{localStorage.removeItem('inveys_token');}catch(e){}
