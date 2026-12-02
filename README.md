@@ -50,7 +50,7 @@ Pilih mode yang paling sesuai dengan kebutuhan Anda:
 Cukup unduh berkas **`inveys-app.html`** dari repositori ini, lalu buka langsung di browser favorit Anda (Google Chrome, Safari, Firefox, Edge).
 * Berjalan 100% mandiri tanpa server, tanpa Node.js, dan tanpa internet.
 * Dapat disimpan di laptop atau flashdisk dan dibuka saat mode pesawat.
-* URL lokal langsung: `file:///Users/muhamadhendrafebriansyah/INVYES/inveys-app.html`
+* Cukup klik dua kali berkas `inveys-app.html` di direktori proyek Anda (atau buka lewat `File → Open File` di browser).
 
 ---
 
@@ -59,7 +59,7 @@ Gunakan mode ini jika Anda ingin mengaktifkan sinkronisasi database lokal, parse
 
 ```bash
 # 1. Kloning repositori
-git clone https://github.com/cilostoc/inveys.git
+git clone https://github.com/<owner>/inveys.git
 cd inveys
 
 # 2. Instal dependensi Python
@@ -119,16 +119,16 @@ docker compose up -d
 Jika menggunakan antarmuka web Hostinger:
 1. Buka menu **Docker Manager** di hPanel VPS Hostinger.
 2. Klik **Compose** → Pilih deploy dari Git Repository.
-3. Masukkan tautan repository: `https://github.com/cilostoc/inveys.git`.
+3. Masukkan tautan repository Anda: `https://github.com/<owner>/inveys.git`.
 4. Masukkan variabel environment pada kolom yang tersedia, lalu klik **Deploy**.
-5. Server akan otomatis membaca file [`docker-compose.yml`](docker-compose.yml), mengikat port loopback `127.0.0.1:3000`, dan Traefik host-mode akan otomatis menerbitkan sertifikat SSL HTTPS untuk `inveys.io`.
+5. Server akan otomatis membaca file [`docker-compose.yml`](docker-compose.yml), mengikat port loopback `127.0.0.1:3000`, dan Traefik host-mode akan otomatis menerbitkan sertifikat SSL HTTPS untuk domain yang Anda konfigurasi pada variabel `DOMAIN`.
 
 ---
 
 ## 🔄 Pembaruan Otomatis 100% Hands-Free (CI/CD)
 
 Proyek ini telah dilengkapi pipeline otomasi penuh:
-1. **GitHub Actions**: Setiap ada perubahan kode yang di-push ke branch `main`, GitHub Actions secara otomatis menjalankan seluruh pengujian otomatis (344 tests), meng-compile image Docker, dan mem-publish ke **GitHub Container Registry** (`ghcr.io/cilostoc/inveys:latest`).
+1. **GitHub Actions**: Setiap ada perubahan kode yang di-push ke branch `main`, GitHub Actions secara otomatis menjalankan seluruh pengujian otomatis, meng-compile image Docker, dan mem-publish ke **GitHub Container Registry** (`ghcr.io/<owner>/inveys:latest`).
 2. **Pembaruan 1-Klik / Zero Downtime**: Di server VPS Hostinger Anda, pembaruan versi terbaru dapat ditarik kapan saja cukup dengan menekan tombol **Update / Deploy** di panel Docker Manager, atau via perintah `docker compose pull && docker compose up -d` tanpa merusak database vault (`/data`).
 
 ---

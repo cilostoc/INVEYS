@@ -58,7 +58,7 @@ Arsitektur Docker INVEYS dirancang dengan prinsip **Stateless Container + Statef
 Masuk ke terminal VPS Anda via SSH dan clone proyek:
 
 ```bash
-git clone https://github.com/cilostoc/inveys.git
+git clone https://github.com/<owner>/inveys.git
 cd inveys
 ```
 
@@ -86,12 +86,12 @@ DOMAIN=keuangan.domainanda.com
 ALLOWED_HOSTS=keuangan.domainanda.com,127.0.0.1,localhost
 
 # Model AI (Opsional)
-GEMINI_API_KEY=AIzaSy...
+GEMINI_API_KEY=<your-gemini-api-key>
 GEMINI_MODEL=gemini-3.8-flash
 
 # Telegram Bot (Opsional)
-TELEGRAM_BOT_TOKEN=123456:ABC...
-TELEGRAM_CHAT_ID=987654321
+TELEGRAM_BOT_TOKEN=<your-telegram-bot-token>
+TELEGRAM_CHAT_ID=<your-telegram-chat-id>
 ```
 
 ---
@@ -228,7 +228,7 @@ docker run --rm -v inveys_vault_data:/data -v $(pwd):/backup alpine \
 Jika ada rilis kode baru di repositori GitHub, cukup jalankan skrip deploy kembali:
 
 ```bash
-cd INVYES
+cd inveys
 ./scripts/deploy-docker.sh
 # Atau untuk mode production:
 ./scripts/deploy-docker.sh prod

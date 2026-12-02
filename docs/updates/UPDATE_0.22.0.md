@@ -95,4 +95,4 @@ Diagram aliran kas pada submenu Cash Flow telah disempurnakan dengan standar vis
 - **Unit Testing JavaScript**: 253 dari 253 pengujian berhasil (`node --test tests/*.test.js`).
 - **Backend & AI Testing Python**: 15 dari 15 pengujian integrasi server berhasil (`python3 tests/backend_test.py && python3 tests/ai_test.py`).
 - **Bundle Mandiri**: `inveys-app.html` tervalidasi dengan checksum SHA-256 di `build-manifest.json`.
-- **Paket Distribusi**: Arsip kompresi siap pakai tersedia di `/Users/muhamadhendrafebriansyah/Downloads/inveys-v0.22.0-vps-ready.zip` dan tersinkronisasi ke `/Users/muhamadhendrafebriansyah/Downloads/inveys/`.
+- **Paket Distribusi**: Arsip rilis kompresi siap pakai (`inveys-v0.22.0-vps-ready.zip`) dibangun dari direktori proyek lokal.

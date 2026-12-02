@@ -19,7 +19,7 @@ Tanggal rilis: 14 Oktober 2026. Pembaruan v0.16.4 merupakan rilis penyempurnaan 
 ## Rincian Perbaikan & Peningkatan Fitur
 
 ### 1. Audit Penanganan Formulir & Modal Dialog
-- Memperbaiki fungsi pembuka dialog global [`openModal`](file:///Users/muhamadhendrafebriansyah/.gemini/antigravity/scratch/inveys-v0.15.0-analysis/inveys/app.js) agar aman dari pengecualian `TypeError: Cannot set properties of null (setting 'textContent')`.
+- Memperbaiki fungsi pembuka dialog global `openModal` di `src/app.js` agar aman dari pengecualian `TypeError: Cannot set properties of null (setting 'textContent')`.
 - Jika formulir khusus tidak memiliki kontainer `#form-error`, pesan validasi otomatis ditampilkan melalui toast notifikasi.
 
 ### 2. Perbaikan Pembuatan Kelompok Kategori & Fitur Edit

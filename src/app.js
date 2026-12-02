@@ -136,7 +136,7 @@
     includeDemoDebts = shouldLoadSampleDebts(),
     includeDemoIncome = shouldLoadSampleIncome()
   ) => ({
-    version:1,currency:'USD',name:"Hendra's Vault",demo:true,
+    version:1,currency:'USD',name:"Personal Vault",demo:true,
     accounts:[{id:'a1',name:'Northstar Checking',type:'Checking',balance:824000,owner:'Alex',updated:date()},{id:'a2',name:'High-Yield Savings',type:'Savings',balance:3845000,owner:'Household',updated:date()},{id:'a3',name:'Long-Term Portfolio',type:'Investment',balance:18476000,owner:'Alex',updated:date()},{id:'a4',name:'Retirement Account',type:'Investment',balance:3200000,owner:'Sam',updated:date()}],
     debts: includeDemoDebts
       ? demoDebts.map(d => ({...d}))
@@ -9191,7 +9191,7 @@
         <form id="admin-create-user-form">
           <div class="field" style="margin-bottom:14px;">
             <label for="adm-c-name">${L('Nama Lengkap', 'Full Name')}</label>
-            <input type="text" id="adm-c-name" name="name" placeholder="Contoh: Hendra" required>
+            <input type="text" id="adm-c-name" name="name" placeholder="Contoh: Nama Pengguna" required>
           </div>
           <div class="field" style="margin-bottom:14px;">
             <label for="adm-c-email">${L('Alamat Email', 'Email Address')}</label>
