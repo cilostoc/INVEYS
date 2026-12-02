@@ -474,8 +474,255 @@ function parseShopeePayStatement(lines, year = new Date().getFullYear(), currenc
  return rows;
 }
 
-function parseReceipt(lines,today,currency){
- if(!lines||!lines.length)return null;
+function extractReceiptMetadata(text){
+ const s=String(text||'');
+ const receiptNo=(s.match(/(?:\b(?:INV(?:OICE)?|NO\.?\s*(?:STRUK|NOTA|BON|TRX|TRANS|ORDER|RECEIPT)|ORDER\s*ID|RECEIPT\s*#?|STRUK\s*#?)\s*[:#-]?\s*)([A-Z0-9][A-Z0-9/_-]{3,31})/i)?.[1]||'').trim().slice(0,80);
+ const rrn=(s.match(/(?:\b(?:RRN|APPR(?:OVAL)?\s*CODE|AUTH(?:ORIZATION)?\s*CODE|TRACE\s*(?:NO)?|REF(?:ERENCE)?\s*(?:NO|ID)?)\s*[:#-]?\s*)([A-Z0-9]{6,20})/i)?.[1]||'').trim().slice(0,64);
+ const txTime=(s.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)(?:[:.][0-5]\d)?\b/)||[])[0]?.replace('.',':').slice(0,5)||'';
+ const last4=(s.match(/(?:VISA|MASTERCARD|MASTER|JCB|AMEX|DEBIT|KARTU|CARD)[^\n\d]{0,16}(?:\*{2,}|x{2,}|•{2,})?(\d{4})\b/i)?.[1]||'');
+ let paymentHint='';
+ if(/\bQRIS\b/i.test(s))paymentHint='QRIS';
+ else if(/\bGOPAY|GO-PAY\b/i.test(s))paymentHint='GoPay';
+ else if(/\bOVO\b/i.test(s))paymentHint='OVO';
+ else if(/\bDANA\b/i.test(s))paymentHint='DANA';
+ else if(/\bSHOPEEPAY\b/i.test(s))paymentHint='ShopeePay';
+ else if(last4)paymentHint=`Card •••• ${last4}`;
+ else if(/\b(?:VISA|MASTERCARD|JCB|DEBIT|CREDIT\s*CARD|KARTU\s*KREDIT)\b/i.test(s))paymentHint='Card';
+ else if(/\b(?:TUNAI|CASH)\b/i.test(s))paymentHint='Cash';
+ return {receiptNo:receiptNo||undefined,rrn:rrn||undefined,txTime:txTime||undefined,paymentHint:paymentHint||undefined,last4:last4||undefined};
+}
+function fnv1aHex64(input){
+ let h1=0x811c9dc5,h2=0x01000193;
+ const str=String(input||'');
+ for(let i=0;i<str.length;i++){
+  const c=str.charCodeAt(i);
+  h1^=c;h1=Math.imul(h1,0x01000193);
+  h2^=(c+(i&255));h2=Math.imul(h2,0x85ebca6b);
+ }
+ return ((h1>>>0).toString(16).padStart(8,'0'))+((h2>>>0).toString(16).padStart(8,'0'));
+}
+function normalizeDescKey(name){
+ return String(name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().slice(0,80);
+}
+function rowFingerprint(row,occurrenceIndex=0){
+ const base=[row.accountId||'',row.date||'',row.kind||'',row.currency||'',row.amount||0,normalizeDescKey(row.name),row.receiptNo||'',row.rrn||''].join('|');
+ return `fp:${fnv1aHex64(base)}:${occurrenceIndex}`;
+}
+function assignRowFingerprints(rows){
+ const seen=new Map();
+ return (rows||[]).map(d=>{
+  if(d.sourceKey&&!String(d.sourceKey).match(/^ai(?:-[a-z]+)?-\d{12,}-/))return d;
+  const key=[d.accountId||'',d.date||'',d.kind||'',d.currency||'',d.amount||0,normalizeDescKey(d.name),d.receiptNo||'',d.rrn||''].join('|');
+  const idx=seen.get(key)||0;
+  seen.set(key,idx+1);
+  return {...d,sourceKey:rowFingerprint(d,idx)};
+ });
+}
+function hammingDistanceHex64(a,b){
+ if(typeof a!=='string'||typeof b!=='string'||!/^[a-f0-9]{16}$/i.test(a)||!/^[a-f0-9]{16}$/i.test(b))return Infinity;
+ let dist=0;
+ for(let i=0;i<16;i++){
+  let x=parseInt(a[i],16)^parseInt(b[i],16);
+  while(x){dist+=x&1;x>>=1;}
+ }
+ return dist;
+}
+const MERCHANT_ALIAS_GROUPS=[
+ ['starbucks','sari coffee'],
+ ['alfamart','sumber alfaria'],
+ ['alfamidi','midi utama'],
+ ['indomaret','indomarco'],
+ ['kfc','fast food indonesia'],
+ ['mcdonald','mcd','rekso nasional'],
+ ['kopi kenangan','bumi berkah boga'],
+ ['pertamina','spbu'],
+ ['shell','shell indonesia'],
+ ['uniqlo','fast retailing'],
+ ['ikea','rumah mebel'],
+ ['tokopedia','tokopedia'],
+ ['shopee','airpay','shopeepay'],
+ ['gojek','gopay','dompet anak bangsa'],
+ ['ovo','visionet','bumi indah cemerlang'],
+ ['dana','espay']
+];
+const BANK_BRAND_ALIASES={
+ bca:['bca','bank central asia','klikbca','mybca'],
+ mandiri:['mandiri','bank mandiri','livin'],
+ bri:['bri','bank rakyat indonesia','brimo','britama'],
+ bni:['bni','bank negara indonesia','wondr'],
+ bsi:['bsi','bank syariah indonesia','bsmdidja'],
+ seabank:['seabank','sea bank'],
+ jago:['jago','bank jago'],
+ cimb:['cimb','cimb niaga'],
+ smbc:['smbc','jenius','btpn'],
+ superbank:['superbank'],
+ krom:['krom'],
+ gopay:['gopay','go-pay'],
+ ovo:['ovo'],
+ dana:['dana'],
+ shopeepay:['shopeepay','shopee pay']
+};
+function accountAliases(acc){
+ const raw=String(acc?.name||'').toLowerCase();
+ const set=new Set();
+ if(raw.length>=4)set.add(raw);
+ for(const a of (acc?.aliases||[]))if(String(a||'').trim().length>=3)set.add(String(a).trim().toLowerCase());
+ const suffix=raw.match(/\b(\d{4})\b/);
+ if(suffix)set.add(suffix[1]);
+ for(const [brand,kws] of Object.entries(BANK_BRAND_ALIASES)){
+  if(kws.some(k=>raw.includes(k))){set.add(brand);for(const k of kws)set.add(k);}
+ }
+ return [...set];
+}
+function hasTransferSignal(row,otherTx=null,state=null){
+ const re=/transfer|pindah|bi-fast|bifast|overbooking|\btrf\b|inhouse|kliring|\bllg\b|top\s*up|isi\s*saldo|rekening\s*pribadi|via\s*flip|via\s*oy|oy\s*indonesia/i;
+ const t1=`${row?.name||''} ${row?.category||''}`;
+ const t2=otherTx?`${otherTx.name||''} ${otherTx.category||''}`:'';
+ if(re.test(t1)||re.test(t2))return true;
+ if(state?.accounts&&otherTx){
+  const a1=state.accounts.find(a=>a.id===row.accountId);
+  const a2=state.accounts.find(a=>a.id===otherTx.accountId);
+  const s1=t1.toLowerCase(),s2=t2.toLowerCase();
+  if(a2&&accountAliases(a2).some(k=>k.length>=3&&s1.includes(k)))return true;
+  if(a1&&accountAliases(a1).some(k=>k.length>=3&&s2.includes(k)))return true;
+ }
+ return false;
+}
+function inferSingleSideTransfer(draft,state){
+ if(!draft||!['expense','income'].includes(draft.kind)||!state?.accounts?.length)return null;
+ const desc=`${draft.name||''} ${draft.category||''}`;
+ const lower=desc.toLowerCase();
+ const hasSignal=/transfer|pindah|bi-fast|bifast|overbooking|\btrf\b|inhouse|kliring|\bllg\b|top\s*up|isi\s*saldo|rekening\s*pribadi|via\s*flip|via\s*oy/i.test(lower)||draft.category==='Transfer Antar Akun';
+ if(!hasSignal)return null;
+ const memberNames=(state.members||[]).map(m=>String(m.name||'').toLowerCase()).filter(Boolean);
+ const explicitThirdParty=/(?:ke|to|dari|from)\s+(?:rek\.?\s+)?(?:bpk|ibu|sdr|sdri|pak|bu|mr|mrs|ms)\b/i.test(lower);
+ const candidates=[];
+ for(const acc of state.accounts){
+  if(acc.id===draft.accountId)continue;
+  const aliases=accountAliases(acc);
+  let matchedAlias='';
+  for(const al of aliases){
+   if(al.length<3)continue;
+   const safe=al.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   if(new RegExp(`\\b${safe}\\b`,'i').test(lower)){matchedAlias=al;break;}
+  }
+  if(!matchedAlias)continue;
+  const isDigitsOnly=/^\d{4}$/.test(matchedAlias);
+  if(explicitThirdParty&&!isDigitsOnly&&!memberNames.some(mn=>mn.split(/\s+/).some(p=>p.length>=3&&lower.includes(p))))continue;
+  candidates.push({acc,matchedAlias,isDigitsOnly});
+ }
+ if(candidates.length!==1)return null;
+ const other=candidates[0].acc;
+ const srcId=draft.kind==='expense'?draft.accountId:other.id;
+ const dstId=draft.kind==='expense'?other.id:draft.accountId;
+ return {
+  accountId:srcId,
+  targetId:dstId,
+  kind:'transfer',
+  matchedAccountId:other.id,
+  matchedAccountName:other.name,
+  matchedAlias:candidates[0].matchedAlias,
+  confidence:candidates[0].isDigitsOnly?'high':'medium',
+  reason:`Terdeteksi referensi ke rekening sendiri (${other.name})`
+ };
+}
+function checkReceiptFileDuplicate(state,{fileHash,dHash,receiptNo,rrn,sourceKey}={}){
+ const txs=state?.transactions||[];
+ const tombstones=state?.operations?.tombstones||[];
+ const allKeys=[sourceKey,fileHash?`sha256:${fileHash}`:null,receiptNo?`rcpt:${String(receiptNo).toLowerCase()}`:null].filter(Boolean);
+ for(const k of allKeys){
+  if(tombstones.includes(k))return {matched:true,matchType:'tombstone',confidence:100,tx:null,reason:'Sumber struk/dokumen ini pernah dihapus sebelumnya (tombstone).'};
+ }
+ for(const t of txs){
+  for(const r of (t.receipts||[])){
+   if(fileHash&&r.fileHash&&r.fileHash===fileHash)return {matched:true,matchType:'exact_file_hash',confidence:100,tx:t,reason:`Foto struk identik (SHA-256 cocok) sudah ditautkan ke ${t.date} · ${t.name}.`};
+   if(receiptNo&&r.receiptNo&&r.receiptNo.toLowerCase()===String(receiptNo).toLowerCase())return {matched:true,matchType:'receipt_id',confidence:98,tx:t,reason:`Nomor struk/invoice ${receiptNo} sudah tercatat pada ${t.date} · ${t.name}.`};
+   if(rrn&&r.rrn&&r.rrn.toLowerCase()===String(rrn).toLowerCase())return {matched:true,matchType:'receipt_id',confidence:98,tx:t,reason:`Kode RRN/Approval ${rrn} sudah tercatat pada ${t.date} · ${t.name}.`};
+   if(dHash&&r.dHash){
+    const dist=hammingDistanceHex64(dHash,r.dHash);
+    if(dist<=8)return {matched:true,matchType:'visual_dhash',confidence:Math.max(76,100-dist*3),distance:dist,tx:t,reason:`Foto struk sangat mirip secara visual (jarak ${dist}/64) dengan ${t.date} · ${t.name}.`};
+   }
+  }
+  if(rrn&&String(t.name||'').toLowerCase().includes(String(rrn).toLowerCase()))return {matched:true,matchType:'receipt_id',confidence:95,tx:t,reason:`Kode RRN/Approval ${rrn} ditemukan di uraian transaksi ${t.date} · ${t.name}.`};
+  const tKeys=[t.sourceKey,...(t.sourceKeys||[]),...(t.receipts||[]).map(r=>r.sourceKey)].filter(Boolean);
+  if(sourceKey&&tKeys.includes(sourceKey))return {matched:true,matchType:'source_key',confidence:100,tx:t,reason:`Sumber transaksi sudah tercatat di jurnal (${t.date} · ${t.name}).`};
+ }
+ return {matched:false,matchType:null,confidence:0,tx:null,reason:''};
+}
+function merchantSimilarityScore(nameA,nameB){
+ const a=normalizeDescKey(nameA),b=normalizeDescKey(nameB);
+ if(!a||!b)return 0;
+ if(a===b)return 30;
+ if(a.includes(b)||b.includes(a))return 25;
+ for(const grp of MERCHANT_ALIAS_GROUPS){
+  if(grp.some(k=>a.includes(k))&&grp.some(k=>b.includes(k)))return 25;
+ }
+ const tokA=new Set(a.split(' ').filter(w=>w.length>=3));
+ const tokB=new Set(b.split(' ').filter(w=>w.length>=3));
+ let overlap=0;
+ for(const w of tokA)if(tokB.has(w))overlap++;
+ if(overlap>=2)return 25;
+ if(overlap===1)return 15;
+ return 0;
+}
+function scoreReceiptMatch(state,draft,tx){
+ if(!draft||!tx||tx.status==='pending'||tx.refundOf)return null;
+ if(draft.kind&&tx.kind&&draft.kind!==tx.kind)return null;
+ const txAmt=tx.originalAmount||tx.amount;
+ const rAmt=draft.amount;
+ const sameCurrency=(tx.currency||state?.currency)===(draft.currency||state?.currency);
+ if(!sameCurrency||txAmt!==rAmt)return null;
+ const d1=Date.parse(draft.date),d2=Date.parse(tx.date);
+ if(isNaN(d1)||isNaN(d2))return null;
+ const dayDelta=Math.round((d2-d1)/86400000); // tx.date - draft.date
+ const isCardTx=Boolean(tx.cardCharge||tx.cardId||(state?.cards||[]).some(c=>c.debtId===tx.targetDebtId));
+ const maxAhead=isCardTx?5:3;
+ const maxBehind=isCardTx?2:3;
+ if(dayDelta>maxAhead||dayDelta<-maxBehind)return null;
+ let score=35;
+ const reasons=['Nominal & mata uang sama'];
+ if(dayDelta===0){score+=12;reasons.push('Tanggal persis sama');}
+ else if(Math.abs(dayDelta)===1){score+=7;reasons.push('Selisih 1 hari');}
+ else if(dayDelta>0&&dayDelta<=maxAhead){score+=4;reasons.push(`Jeda posting bank +${dayDelta} hari`);}
+ const sameAccount=tx.accountId===draft.accountId;
+ if(sameAccount){score+=20;reasons.push('Akun sama');}
+ if(draft.rrn&&(String(tx.name||'').toLowerCase().includes(String(draft.rrn).toLowerCase())||(tx.receipts||[]).some(r=>r.rrn&&r.rrn.toLowerCase()===String(draft.rrn).toLowerCase()))){
+  score+=45;reasons.push(`RRN/Approval ${draft.rrn} cocok`);
+ }
+ if(draft.receiptNo&&(String(tx.name||'').toLowerCase().includes(String(draft.receiptNo).toLowerCase())||(tx.receipts||[]).some(r=>r.receiptNo&&r.receiptNo.toLowerCase()===String(draft.receiptNo).toLowerCase()))){
+  score+=45;reasons.push(`No. struk ${draft.receiptNo} cocok`);
+ }
+ if(draft.last4){
+  const card=tx.cardId?(state?.cards||[]).find(c=>c.id===tx.cardId):null;
+  const acc=(state?.accounts||[]).find(a=>a.id===tx.accountId);
+  if(card&&card.last4===draft.last4){score+=30;reasons.push(`Kartu •••• ${draft.last4} cocok`);}
+  else if(acc&&String(acc.name||'').includes(draft.last4)){score+=25;reasons.push(`Nomor akhir akun •••• ${draft.last4} cocok`);}
+ }else if(draft.paymentHint){
+  const acc=(state?.accounts||[]).find(a=>a.id===tx.accountId);
+  if(acc&&`${acc.name} ${acc.type}`.toLowerCase().includes(draft.paymentHint.toLowerCase())){score+=20;reasons.push(`Metode ${draft.paymentHint} cocok`);}
+ }
+ const merchScore=merchantSimilarityScore(draft.name,tx.name);
+ if(merchScore>0){score+=merchScore;reasons.push('Merchant cocok');}
+ if(rAmt%50000!==0){score+=15;reasons.push('Nominal khas (non-bulat)');}
+ return {id:tx.id,tx,score:Math.min(100,score),crossAccount:!sameAccount,isCardTx,dayDelta,reasons};
+}
+function findReceiptCandidates(state,draft,minScore=55){
+ const out=[];
+ for(const t of (state?.transactions||[])){
+  const scored=scoreReceiptMatch(state,draft,t);
+  if(scored&&scored.score>=minScore)out.push(scored);
+ }
+ return out.sort((a,b)=>b.score-a.score);
+}
+
+function parseReceipt(input,arg2,arg3){
+ const lines=Array.isArray(input)?input:String(input||'').split(/\n/).map(x=>x.trim()).filter(Boolean);
+ if(!lines.length)return null;
+ const isCur=typeof arg2==='string'&&/^[A-Z]{3}$/.test(arg2);
+ const currency=isCur?arg2:(arg3||'IDR');
+ const today=isCur?(arg3||new Date().toISOString().slice(0,10)):(arg2||new Date().toISOString().slice(0,10));
+ const fullText=lines.join('\n');
+ const meta=extractReceiptMetadata(fullText);
  let merchant='';
  for(let i=0;i<Math.min(lines.length,10);i++){
   const l=lines[i];
@@ -524,7 +771,7 @@ function parseReceipt(lines,today,currency){
   const l=lines[i];
   if(/(subtotal|sub total|kembali|kembalian|change|diskon|potongan|tunai|cash)/i.test(l))continue;
   if(/\b(grand total|total belanja|total akhir|total bayar|total|jumlah|harga jual)\b/i.test(l)){
-   const nums=[...l.matchAll(/([\d.,]+)/g)].map(x=>x[1]).filter(x=>/\d{3}/.test(x)||/^[1-9]\d*$/.test(x));
+   const nums=[...l.matchAll(/([\d.,]+)/g)].map(x=>x[1]).filter(x=>/\d{3}/.test(x)||/^[1-9]\d*(?:[.,]\d{1,2})?$/.test(x));
    if(nums.length){
     try{totalAmount=number(nums.at(-1),currency);break;}catch{}
    }
@@ -534,7 +781,7 @@ function parseReceipt(lines,today,currency){
  if(!totalAmount)return null;
  const kind='expense';
  const name=cleanMerchant(merchant,kind),category=suggestCategory(name,kind);
- return [{name,date,amount:totalAmount,kind,currency,category}];
+ return [{name,date,amount:totalAmount,kind,currency,category,isReceipt:true,...meta}];
 }
 function parse(text,currency='IDR',today=new Date().toISOString().slice(0,10)) {
  currency=/\bRp\b|\bIDR\b/i.test(text)?'IDR':(/\b(USD|EUR|GBP|SGD|AUD|JPY)\b/i.exec(text)?.[1]?.toUpperCase()||currency);
@@ -599,11 +846,14 @@ function parse(text,currency='IDR',today=new Date().toISOString().slice(0,10)) {
  if(!Number.isSafeInteger(amount))throw Error('Nominal terlalu besar');
  const kind=/\b(terima|gaji|income)\b/i.test(text)?'income':'expense';
  const name=(lines[0]||'Imported record').slice(0,120);
- return [{name,date:today,amount,kind,currency,category:suggestCategory(name,kind)}];
+ const meta=extractReceiptMetadata(text);
+ const hasRecMeta=Boolean(total||meta.receiptNo||meta.rrn);
+ return [{name,date:today,amount,kind,currency,category:suggestCategory(name,kind),...(hasRecMeta?{isReceipt:true,...meta}:{})}];
 }
-function duplicates(state,row){
+function duplicates(state,row,options={}){
  const list=[];
  const txs=state.transactions||[];
+ const consumedIds=options?.consumedIds||null;
  const rDate=Date.parse(row.date);
  const rName=String(row.name||'').toLowerCase().trim();
  const rAmt=row.amount;
@@ -611,15 +861,29 @@ function duplicates(state,row){
  const rKind=row.kind;
  const rAcc=row.accountId;
 
+ // 0. Deterministic sourceKey / receipt fileHash / dHash / receiptNo / RRN check
+ const fileDup=checkReceiptFileDuplicate(state,{fileHash:row.fileHash,dHash:row.dHash,receiptNo:row.receiptNo,rrn:row.rrn,sourceKey:row.sourceKey});
+ if(fileDup.matched&&(!consumedIds||!fileDup.tx||!consumedIds.has(fileDup.tx.id))){
+  const t=fileDup.tx;
+  const txMeta=t?{id:t.id,name:t.name,date:t.date,amount:t.amount,kind:t.kind,category:t.category,accountId:t.accountId}:null;
+  const isExact=fileDup.confidence>=95;
+  list.push({id:t?.id||fileDup.matchType,type:fileDup.matchType==='source_key'||fileDup.matchType==='tombstone'?'same_account':'receipt_exact',isExact,confidence:fileDup.confidence,reason:fileDup.reason,tx:txMeta});
+ }
+
+ const eng = root.InveysEngine || (typeof require === 'function' ? (() => { try { return require('./engine'); } catch { return null; } })() : null);
+
  for(const t of txs){
+  if(consumedIds&&consumedIds.has(t.id))continue;
+  if(list.some(m=>m.id===t.id))continue;
   const tDate=Date.parse(t.date);
   if(isNaN(tDate)||isNaN(rDate))continue;
-  if(Math.abs(tDate-rDate)>2*86400000)continue;
+  const diffDays=Math.abs(tDate-rDate)/86400000;
+  if(diffDays>5)continue;
 
   const txMeta={id:t.id,name:t.name,date:t.date,amount:t.amount,kind:t.kind,category:t.category,accountId:t.accountId};
 
-  // 1. Same account match (Exact or nearby)
-  if(t.accountId===rAcc&&t.currency===rCurr&&t.amount===rAmt&&t.kind===rKind){
+  // 1. Same account match (Exact or nearby within 2 days)
+  if(diffDays<=2&&t.accountId===rAcc&&t.currency===rCurr&&t.amount===rAmt&&t.kind===rKind){
    const tName=String(t.name||'').toLowerCase().trim();
    const isExact=t.date===row.date&&tName===rName;
    const isTransfer = t.kind === 'transfer';
@@ -628,9 +892,8 @@ function duplicates(state,row){
    continue;
   }
 
-  // 2. Inter-account Transfer detection with existing transfer transactions
-  // If row is income on Account B, and t is a transfer from Account A -> Account B
-  if(rKind==='income'&&t.kind==='transfer'&&t.targetId===rAcc){
+  // 2. Inter-account Transfer detection with existing transfer transactions (<=2 days)
+  if(diffDays<=2&&rKind==='income'&&t.kind==='transfer'&&t.targetId===rAcc){
    const matchAmt=(t.targetAmount!==undefined?t.targetAmount:t.amount)===rAmt;
    if(matchAmt){
     const srcName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
@@ -639,15 +902,13 @@ function duplicates(state,row){
    }
   }
 
-  // If row is expense on Account A, and t is a transfer from Account A -> Account B
-  if(rKind==='expense'&&t.kind==='transfer'&&t.accountId===rAcc&&t.amount===rAmt){
+  if(diffDays<=2&&rKind==='expense'&&t.kind==='transfer'&&t.accountId===rAcc&&t.amount===rAmt){
    const dstName=state.accounts?.find(a=>a.id===t.targetId)?.name||'akun lain';
    list.push({id:t.id,type:'transfer_counterpart',isExact:t.date===row.date,reason:`Transfer counterpart: sudah tercatat sebagai transfer keluar ke ${dstName}`,tx:txMeta});
    continue;
   }
 
-  // If row is transfer from A -> B
-  if(rKind==='transfer'){
+  if(diffDays<=2&&rKind==='transfer'){
    if(t.kind==='transfer'&&t.accountId===rAcc&&t.targetId===row.targetId&&t.amount===rAmt){
     list.push({id:t.id,type:'transfer_exact',isExact:true,reason:'Exact transfer match',tx:txMeta});
     continue;
@@ -659,6 +920,42 @@ function duplicates(state,row){
    if(t.kind==='income'&&t.accountId===row.targetId&&(t.targetAmount||t.amount)===rAmt){
     list.push({id:t.id,type:'transfer_counterpart',isExact:t.date===row.date,reason:'Potential duplicate with standalone income on destination account',tx:txMeta});
     continue;
+   }
+  }
+
+  // 3. Cross-session opposite-side transfer match (Bank A uploaded earlier as expense/income, Bank B uploaded now)
+  if(diffDays<=2&&['expense','income'].includes(rKind)&&['expense','income'].includes(t.kind)&&rKind!==t.kind&&t.accountId!==rAcc&&!t.refundOf&&!t.cardCharge){
+   const transferSignal=hasTransferSignal(row,t,state);
+   if(transferSignal){
+    const outAmt=rKind==='expense'?rAmt:t.amount;
+    const inAmt=rKind==='income'?rAmt:t.amount;
+    let amtMatched=false,feeAmount=0,crossCurrency=false;
+    if(t.currency===rCurr){
+     if(outAmt===inAmt){amtMatched=true;}
+     else if(rCurr==='IDR'&&outAmt>inAmt&&[250000,650000].includes(outAmt-inAmt)){amtMatched=true;feeAmount=outAmt-inAmt;}
+    }else if(eng?.convert&&state?.fx?.rates?.[rCurr]&&state?.fx?.rates?.[t.currency]){
+     try{
+      const converted=eng.convert(state,rAmt,rCurr,t.currency);
+      if(converted>0&&Math.abs(converted-t.amount)/Math.max(converted,t.amount)<=0.05){amtMatched=true;crossCurrency=true;}
+     }catch{}
+    }
+    if(amtMatched){
+     const otherName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
+     const feeNote=feeAmount?` (termasuk selisih biaya transfer Rp ${(feeAmount/100).toLocaleString('id-ID')})`:'';
+     const fxNote=crossCurrency?' (lintas mata uang)':'';
+     list.push({id:t.id,type:'merge_to_transfer',isExact:t.date===row.date&&!feeAmount&&!crossCurrency,feeAmount,crossCurrency,reason:`Pasangan transfer lintas sesi dengan ${otherName}${feeNote}${fxNote} — gabungkan menjadi 1 Transfer`,tx:txMeta});
+     continue;
+    }
+   }
+  }
+
+  // 4. Cross-source receipt <-> statement bank match (card settlement delay up to +5d or cross-account high confidence for receipts)
+  const isReceiptRow=Boolean(row.isReceipt||row.fileHash||row.dHash||row.receiptNo||row.rrn||row.paymentHint||row.last4||['receipt','document','ocr','camera'].includes(row.source)||options?.crossAccountReceipt);
+  if(rKind==='expense'&&t.kind==='expense'&&!t.refundOf&&(isReceiptRow||(t.cardCharge&&t.accountId===rAcc))){
+   const scored=scoreReceiptMatch(state,row,t);
+   if(scored&&((scored.crossAccount&&isReceiptRow&&scored.score>=65)||(!scored.crossAccount&&diffDays>2&&(isReceiptRow||t.cardCharge)&&scored.score>=55))){
+    const accName=state.accounts?.find(a=>a.id===t.accountId)?.name||'akun lain';
+    list.push({id:t.id,type:'receipt_match',isExact:scored.score>=85,score:scored.score,crossAccount:scored.crossAccount,reason:`Cocok dengan transaksi di ${accName} (skor ${scored.score}%: ${scored.reasons.join(', ')})`,tx:txMeta});
    }
   }
  }
@@ -687,28 +984,55 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
  let exactMatchCount = 0;
  let potentialDuplicateCount = 0;
  let transferPairCount = 0;
+ let mergeTransferCount = 0;
+ let receiptMatchCount = 0;
  let newIncomeSum = 0;
  let newExpenseSum = 0;
  let dupIncomeSum = 0;
  let dupExpenseSum = 0;
+ const consumedIds = new Set();
 
  const items = rows.map((d, index) => {
-  const dups = duplicates(state, d);
-  const hasTransferMatch = dups.some(m => m.type === 'transfer_counterpart' || m.type === 'transfer_exact');
-  const isExact = dups.some(m => m.isExact || m.reason === 'Exact match' || m.type === 'transfer_exact');
+  const dups = duplicates(state, d, { consumedIds });
+  const mergeMatch = dups.find(m => m.type === 'merge_to_transfer');
+  const receiptMatch = dups.find(m => m.type === 'receipt_exact' || m.type === 'receipt_match');
+  const hasTransferMatch = dups.some(m => m.type === 'transfer_counterpart' || m.type === 'transfer_exact' || m.type === 'merge_to_transfer');
+  const isExact = dups.some(m => m.isExact || m.reason === 'Exact match' || m.type === 'transfer_exact' || m.type === 'receipt_exact');
   const isDuplicate = dups.length > 0;
+  if (dups.length && dups[0].tx?.id) consumedIds.add(dups[0].tx.id);
 
   let status = 'new';
   let statusLabel = 'Baru (Belum Tercatat)';
   let badgeClass = 'green';
   let badgeIcon = '🟢';
 
-  if (hasTransferMatch) {
+  if (mergeMatch) {
+   status = 'merge_to_transfer';
+   statusLabel = 'Gabungkan Jadi Transfer';
+   badgeClass = 'blue';
+   badgeIcon = '⇄';
+   transferPairCount++;
+   mergeTransferCount++;
+  } else if (hasTransferMatch) {
    status = 'transfer_counterpart';
    statusLabel = 'Pasangan Transfer';
    badgeClass = 'blue';
    badgeIcon = '⇄';
    transferPairCount++;
+  } else if (receiptMatch && receiptMatch.type === 'receipt_exact') {
+   status = 'exact_match';
+   statusLabel = 'Struk Sudah Tercatat';
+   badgeClass = 'red';
+   badgeIcon = '🛑';
+   exactMatchCount++;
+   receiptMatchCount++;
+  } else if (receiptMatch) {
+   status = 'receipt_match';
+   statusLabel = 'Cocok dengan Transaksi Bank';
+   badgeClass = 'orange';
+   badgeIcon = '🟡';
+   potentialDuplicateCount++;
+   receiptMatchCount++;
   } else if (isExact) {
    status = 'exact_match';
    statusLabel = 'Sudah Tercatat (Klop)';
@@ -747,6 +1071,8 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
    isExact,
    isDuplicate,
    duplicates: dups,
+   mergeCandidate: mergeMatch || null,
+   receiptCandidate: receiptMatch || null,
    recommendedSelected: status === 'new'
   };
  });
@@ -759,6 +1085,8 @@ function diffReconciliation(state, draftRows = [], targetAccountId = null) {
   exactMatchCount,
   potentialDuplicateCount,
   transferPairCount,
+  mergeTransferCount,
+  receiptMatchCount,
   newIncomeSum,
   newExpenseSum,
   netNewChange: newIncomeSum - newExpenseSum,
@@ -808,6 +1136,7 @@ function pairTransferDrafts(draftList,accounts=[]){
     category:'Transfer',
     affectBalance:outDraft.affectBalance??true,
     selected:true,
+    sourceKeys:[...new Set([outDraft.sourceKey,inDraft.sourceKey,...(outDraft.sourceKeys||[]),...(inDraft.sourceKeys||[])].filter(Boolean))],
     pairedFrom:[outDraft.name,inDraft.name]
    });
   }else{
@@ -890,5 +1219,5 @@ function quickRecord(text,account,today,accounts=[]){
  if(currency!==account.currency)throw Error('Mata uang pesan harus sama dengan akun / Message currency must match the account');
  return {name:String(text).trim().slice(0,120),date:today,amount,currency,accountId:account.id,kind:/\b(gajian|gaji|terima|pemasukan|pendapatan|salary|income|received)\b/i.test(text)?'income':'expense'};
 }
-const api={number,parse,parseReceipt,duplicates,diffReconciliation,pairTransferDrafts,rates,quickIntent,quickRecord,cleanMerchant,suggestCategory,detectBankStatement,parseJagoStatement,parseGopayStatement,parseOvoStatement,parseDanaStatement,parseShopeePayStatement};if(typeof module!=='undefined')module.exports=api;else root.InveysRecording=api;
+const api={number,parse,parseReceipt,extractReceiptMetadata,rowFingerprint,assignRowFingerprints,hammingDistanceHex64,inferSingleSideTransfer,checkReceiptFileDuplicate,scoreReceiptMatch,findReceiptCandidates,duplicates,diffReconciliation,pairTransferDrafts,rates,quickIntent,quickRecord,cleanMerchant,suggestCategory,detectBankStatement,parseJagoStatement,parseGopayStatement,parseOvoStatement,parseDanaStatement,parseShopeePayStatement};if(typeof module!=='undefined')module.exports=api;else root.InveysRecording=api;
 })(typeof window!=='undefined'?window:globalThis);
